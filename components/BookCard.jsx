@@ -1,0 +1,57 @@
+"use client";
+
+import { inr, discountPct } from "@/lib/constants";
+import { useApp } from "@/lib/AppContext";
+import { HeartIcon } from "./Icons";
+
+const pillClass = (grade) =>
+  grade === "Mint" ? "mint" : grade === "Fair" ? "fair" : "good";
+
+export default function BookCard({ book, onOpen }) {
+  const { wishlistIds, toggleWishlist } = useApp();
+  const pct = discountPct(book.printed_mrp, book.selling_price);
+  const saved = wishlistIds.has(book.id);
+
+  return (
+    <article className="book-card" onClick={() => onOpen(book)} tabIndex={0}
+      onKeyDown={(e) => e.key === "Enter" && onOpen(book)}
+      role="button" aria-label={`${book.title} by ${book.author}`}>
+      <div className="cover-wrap">
+        {book.cover_url ? (
+          <img src={book.cover_url} alt={`${book.title} cover`} loading="lazy" />
+        ) : (
+          <div style={{ position: "absolute", inset: 0, background: "#eee9e0" }} />
+        )}
+        <span className={`badge-cond ${pillClass(book.condition_grade)}`}>
+          {book.condition_grade}
+        </span>
+        <button
+          className={`heart-btn ${saved ? "active" : ""}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            toggleWishlist(book);
+          }}
+          aria-label={saved ? `Remove ${book.title} from wishlist` : `Save ${book.title} to wishlist`}
+          aria-pressed={saved}
+        >
+          <HeartIcon size={16} filled={saved} />
+        </button>
+        {book.status === "Sold" && (
+          <div className="badge-sold"><span>Sold</span></div>
+        )}
+      </div>
+      <div className="book-card-body">
+        <div className="book-title">{book.title}</div>
+        <div className="book-author">
+          {book.author}
+          <span className="lang-tag">{book.language || "English"}</span>
+        </div>
+        <div className="price-row">
+          <span className="price-now">{inr(book.selling_price)}</span>
+          <span className="price-mrp">{inr(book.printed_mrp)}</span>
+          {pct > 0 && <span className="badge-off">{pct}% OFF</span>}
+        </div>
+      </div>
+    </article>
+  );
+}
