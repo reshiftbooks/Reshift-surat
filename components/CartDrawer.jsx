@@ -37,11 +37,12 @@ export default function CartDrawer() {
   const [showAddrForm, setShowAddrForm] = useState(false);
   const [useWallet, setUseWallet] = useState(false);
   const [placing, setPlacing] = useState(false);
-  const [placed, setPlaced] = useState(null); // last order summary
+  const [placed, setPlaced] = useState(null);
   const [couponInput, setCouponInput] = useState("");
-  const [coupon, setCoupon] = useState(null); // {code, discount_amount, min_order}
+  const [coupon, setCoupon] = useState(null);
   const [couponErr, setCouponErr] = useState("");
   const [couponBusy, setCouponBusy] = useState(false);
+  const [publicCoupons, setPublicCoupons] = useState([]);
 
   useEffect(() => {
     document.body.classList.toggle("modal-open", cartOpen);
@@ -49,7 +50,17 @@ export default function CartDrawer() {
   }, [cartOpen]);
 
   useEffect(() => {
-    if (cartOpen && session) {
+    if (!cartOpen) return;
+
+    supabase
+      .from("coupons")
+      .select("code, discount_amount, min_order")
+      .eq("active", true)
+      .eq("is_public", true)
+      .order("min_order", { ascending: true })
+      .then(({ data }) => setPublicCoupons(data || []));
+
+    if (session) {
       setCheckoutView(false);
       setPlaced(null);
       supabase
@@ -66,7 +77,6 @@ export default function CartDrawer() {
 
   if (!cartOpen) return null;
 
-  // All amounts are integer rupees — no floating-point drift.
   const total = Math.round(cart.reduce((s, b) => s + Number(b.selling_price), 0));
   const saved = Math.round(
     cart.reduce((s, b) => s + (Number(b.printed_mrp) - Number(b.selling_price)), 0)
@@ -74,19 +84,19 @@ export default function CartDrawer() {
   const belowMin = total < MIN_ORDER_TOTAL;
   const needMore = Math.max(0, MIN_ORDER_TOTAL - total);
 
-  // coupon discount caps at the items total; wallet only applies to the remainder
   const couponDiscount = coupon ? Math.min(Math.round(Number(coupon.discount_amount)), total) : 0;
   const afterCoupon = Math.max(0, total - couponDiscount);
   const walletApplied = useWallet && walletBalance > 0 ? Math.min(walletBalance, afterCoupon) : 0;
   const payable = Math.max(0, afterCoupon - walletApplied);
 
-  const applyCoupon = async () => {
-    const code = couponInput.trim().toUpperCase();
+  const applyCoupon = async (overrideCode = null) => {
+    const code = (overrideCode || couponInput).trim().toUpperCase();
     setCouponErr("");
     if (!code) {
       setCouponErr("Enter a coupon code first");
       return;
     }
+    if (overrideCode) setCouponInput(code);
     setCouponBusy(true);
     const { data, error } = await supabase
       .from("coupons")
@@ -236,7 +246,6 @@ export default function CartDrawer() {
                 </div>
               ))}
 
-              {/* min order progress — checked against items subtotal BEFORE discounts */}
               {belowMin ? (
                 <div className="min-order-box">
                   <div className="min-order-text">
@@ -252,7 +261,7 @@ export default function CartDrawer() {
                 </div>
               )}
 
-              {/* coupon code */}
+              {/* Coupon Box (Live Public Offers Only) */}
               <div className="coupon-box">
                 {coupon ? (
                   <div className="coupon-applied">
@@ -276,7 +285,7 @@ export default function CartDrawer() {
                       <input
                         value={couponInput}
                         onChange={(e) => { setCouponInput(e.target.value.toUpperCase()); setCouponErr(""); }}
-                        placeholder="Coupon code — try WELCOME30"
+                        placeholder="Enter coupon code"
                         aria-label="Coupon code"
                         className={couponErr ? "err" : ""}
                       />
@@ -284,15 +293,27 @@ export default function CartDrawer() {
                         type="button"
                         className="btn btn-ghost btn-sm"
                         disabled={couponBusy || !couponInput.trim()}
-                        onClick={applyCoupon}
+                        onClick={() => applyCoupon()}
                       >
                         {couponBusy ? "Checking…" : "Apply"}
                       </button>
                     </div>
                     {couponErr && <div className="err-msg">{couponErr}</div>}
-                    <div className="hint" style={{ marginTop: 6 }}>
-                      WELCOME30 — ₹30 off on ₹250+ · READ50 — ₹50 off on ₹449+
-                    </div>
+                    {publicCoupons.length > 0 && (
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                        {publicCoupons.map((pc) => (
+                          <button
+                            key={pc.code}
+                            type="button"
+                            className="chip-btn"
+                            onClick={() => applyCoupon(pc.code)}
+                            title={`Tap to apply ${pc.code}`}
+                          >
+                            <strong>{pc.code}</strong> · {inr(pc.discount_amount)} off on {inr(pc.min_order)}+
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </>
                 )}
               </div>
@@ -362,7 +383,6 @@ export default function CartDrawer() {
                 </button>
               ) : (
                 <>
-                  {/* delivery address */}
                   <div className="field" style={{ marginTop: 14, marginBottom: 0 }}>
                     <label>Deliver To</label>
                     {address && !showAddrForm ? (
