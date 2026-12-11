@@ -15,7 +15,6 @@ import { useApp } from "@/lib/AppContext";
 import ImageZoom from "./ImageZoom";
 import {
   CheckIcon,
-  CloseIcon,
   PhoneIcon,
   ChatIcon,
   PinIcon,
@@ -42,9 +41,17 @@ const STATUS_META = {
   "On Hold - Action Needed": { cls: "hold" },
   "Counter-Offer Received": { cls: "counter" },
   "Approved - Ready for Pickup": { cls: "approved" },
+  "Approved - Wallet Credited": { cls: "approved" },
   "Picked Up & Credited": { cls: "credited" },
   "Rejected": { cls: "rejected" },
 };
+
+function calcBuybackCredit(sellingPrice, condition = "Good") {
+  const sp = Number(sellingPrice || 0);
+  if (!sp) return 0;
+  const pct = condition === "Mint" ? 0.20 : condition === "Good" ? 0.17 : 0.15;
+  return Math.max(15, round5(sp * pct));
+}
 
 function StatusBadge({ status }) {
   const meta = STATUS_META[status] || { cls: "pending" };
@@ -171,13 +178,25 @@ function CounterEditor({ req, sellerMobile, refMrp, onDone }) {
   );
 }
 
-function PickupEditor({ req, onDone }) {
+function ApprovePublishEditor({ req, onDone }) {
   const { pushToast } = useApp();
   const [fetchedCover, setFetchedCover] = useState(null);
-  const [coverChoice, setCoverChoice] = useState("seller"); // 'fetched' | 'seller'
+  const [coverChoice, setCoverChoice] = useState("seller");
   const [fetching, setFetching] = useState(false);
   const [busy, setBusy] = useState(false);
   const [zoom, setZoom] = useState(false);
+
+  const [isBuyback, setIsBuyback] = useState(Boolean(req.is_buyback));
+  const [instantCredit, setInstantCredit] = useState(false);
+  const mrpBase = Number(req.verified_mrp || req.printed_mrp || 0);
+  const [price, setPrice] = useState(mrpBase ? String(round5(mrpBase * 0.55)) : "");
+
+  const defaultBuybackPayout = calcBuybackCredit(Number(price) || mrpBase * 0.55, req.condition_grade);
+  const defaultCashPayout = Number(req.payout || calcPayout(mrpBase, req.condition_grade) || 0);
+  const [finalPayout, setFinalPayout] = useState(
+    String(req.is_buyback ? defaultBuybackPayout : defaultCashPayout)
+  );
+
   const [language, setLanguage] = useState(
     LANGUAGES.includes(req.language) ? req.language : "English"
   );
@@ -186,6 +205,16 @@ function PickupEditor({ req, onDone }) {
     if (req.category && !base.includes(req.category)) base.push(req.category);
     return base.length ? base : ["Self-Help"];
   });
+
+  const toggleMode = (buybackFlag) => {
+    setIsBuyback(buybackFlag);
+    if (!buybackFlag) setInstantCredit(false);
+    if (buybackFlag) {
+      setFinalPayout(String(calcBuybackCredit(Number(price) || mrpBase * 0.55, req.condition_grade)));
+    } else {
+      setFinalPayout(String(defaultCashPayout || calcPayout(mrpBase, req.condition_grade)));
+    }
+  };
 
   const toggleCat = (c) =>
     setCats((prev) =>
@@ -196,8 +225,6 @@ function PickupEditor({ req, onDone }) {
         : [...prev, c]
     );
 
-  const mrpBase = Number(req.verified_mrp || req.printed_mrp || 0);
-  const [price, setPrice] = useState(mrpBase ? String(round5(mrpBase * 0.55)) : "");
   const photos = [req.photo_front, req.photo_back, req.photo_side].filter(Boolean);
 
   const fetchCover = async () => {
@@ -227,17 +254,17 @@ function PickupEditor({ req, onDone }) {
 
   const finalCover = coverChoice === "fetched" && fetchedCover ? fetchedCover : req.photo_front;
 
-  const confirm = async () => {
+  const confirmPublish = async () => {
     if (!finalCover) {
       pushToast("A cover image is required before publishing", "error");
       return;
     }
     if (!price || Number(price) <= 0) {
-      pushToast("Enter the suggested selling price", "error");
+      pushToast("Enter the catalog selling price", "error");
       return;
     }
     setBusy(true);
-    const { data, error } = await supabase.rpc("confirm_pickup_and_credit", {
+    const { data, error } = await supabase.rpc("publish_approved_book", {
       p_request_id: req.id,
       p_cover_url: finalCover,
       p_actual_photos: photos,
@@ -245,29 +272,87 @@ function PickupEditor({ req, onDone }) {
       p_verified_mrp: mrpBase || null,
       p_language: language,
       p_categories: cats,
+      p_is_buyback: isBuyback,
+      p_payout_mode: isBuyback ? "wallet" : "cash",
+      p_final_payout: Number(finalPayout || 0),
+      p_prev_book_code: req.previous_book_code || null,
+      p_instant_credit: isBuyback && instantCredit,
     });
     setBusy(false);
     if (error) {
       pushToast(error.message, "error");
       return;
     }
-    pushToast(`Published as ${data} — payout credited to seller's wallet`, "success");
+    pushToast(
+      isBuyback && instantCredit
+        ? `Published ${data} & ${inr(finalPayout)} credited instantly to trusted buyer's wallet`
+        : `Approved & Live on Catalog as ${data} (Zero-Inventory Mode)`,
+      "success"
+    );
     onDone();
   };
 
   return (
     <div className="offer-editor fade-in">
-      <h4>Confirm Pickup &amp; Publish</h4>
+      <h4>Approve &amp; Publish Live to Catalog</h4>
+
+      <div className="field">
+        <label>Seller Type &amp; Payout Settlement</label>
+        <div className="reason-chips">
+          <button
+            type="button"
+            className={`chip-btn ${!isBuyback ? "active" : ""}`}
+            onClick={() => toggleMode(false)}
+          >
+            Direct Seller · Cash / UPI at Pickup
+          </button>
+          <button
+            type="button"
+            className={`chip-btn ${isBuyback ? "active" : ""}`}
+            onClick={() => toggleMode(true)}
+          >
+            ReShift Buyback · 15–20% Wallet Credit
+          </button>
+        </div>
+      </div>
+
+      {isBuyback && (
+        <div className="field">
+          <label>When to Credit Wallet?</label>
+          <div className="reason-chips">
+            <button
+              type="button"
+              className={`chip-btn ${!instantCredit ? "active" : ""}`}
+              onClick={() => setInstantCredit(false)}
+            >
+              Credit After Pickup (Safe Default)
+            </button>
+            <button
+              type="button"
+              className={`chip-btn ${instantCredit ? "active" : ""}`}
+              onClick={() => setInstantCredit(true)}
+            >
+              ⚡ Instant Credit Now (Trusted Buyer)
+            </button>
+          </div>
+          <div className="hint mt-8">
+            {instantCredit
+              ? "Trusted buyer gets wallet credit right now so they can place a new exchange order immediately."
+              : "Wallet credit stays locked until you physically pick up the book."}
+          </div>
+        </div>
+      )}
+
       <div className="cover-fetch-row">
-        <div className="cover-preview" onClick={() => zoom && setZoom(true)}>
+        <div className="cover-preview" onClick={() => setZoom(true)}>
           {finalCover ? <img src={finalCover} alt="Selected cover" /> : <UploadIcon size={22} />}
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <button className="btn btn-ghost btn-sm" disabled={fetching} onClick={fetchCover}>
+          <button type="button" className="btn btn-ghost btn-sm" disabled={fetching} onClick={fetchCover}>
             {fetching ? "Fetching…" : "Fetch Clean Cover"}
           </button>
           <div className="hint mt-8">
-            Pulls the official studio cover from the free Google Books API.
+            Pulls studio cover from Google Books, or keep Seller&apos;s Front Cover.
           </div>
           <div className="cover-toggle">
             <button
@@ -288,23 +373,39 @@ function PickupEditor({ req, onDone }) {
           </div>
         </div>
       </div>
-      <div className="field mt-14">
-        <label htmlFor={`sp-${req.id}`}>Suggested Selling Price (₹) — ~55% of verified MRP</label>
-        <input
-          id={`sp-${req.id}`}
-          value={price}
-          onChange={(e) => setPrice(e.target.value.replace(/[^0-9]/g, ""))}
-          inputMode="numeric"
-          placeholder="e.g. 219"
-        />
-        {mrpBase > 0 && (
-          <div className="hint">Verified MRP {inr(mrpBase)} → 55% ≈ {inr(round5(mrpBase * 0.55))}</div>
-        )}
+
+      <div className="field-row mt-14">
+        <div className="field">
+          <label htmlFor={`sp-${req.id}`}>Catalog Selling Price (₹)</label>
+          <input
+            id={`sp-${req.id}`}
+            value={price}
+            onChange={(e) => setPrice(e.target.value.replace(/[^0-9]/g, ""))}
+            inputMode="numeric"
+            placeholder="e.g. 220"
+          />
+          {mrpBase > 0 && (
+            <div className="hint">55% of MRP {inr(mrpBase)} ≈ {inr(round5(mrpBase * 0.55))}</div>
+          )}
+        </div>
+        <div className="field">
+          <label htmlFor={`fp-${req.id}`}>
+            {isBuyback ? "Wallet Credit (₹)" : "Cash/UPI Payout (₹)"}
+          </label>
+          <input
+            id={`fp-${req.id}`}
+            value={finalPayout}
+            onChange={(e) => setFinalPayout(e.target.value.replace(/[^0-9]/g, ""))}
+            inputMode="numeric"
+          />
+          <div className="hint">
+            {isBuyback ? "15%–20% of selling price" : "Hand-to-hand at pickup"}
+          </div>
+        </div>
       </div>
 
-      {/* language + auto-category carry-over with 1-tap overrides */}
       <div className="field">
-        <label>Language (goes live on the catalog)</label>
+        <label>Language</label>
         <div className="reason-chips">
           {LANGUAGES.map((l) => (
             <button
@@ -318,8 +419,9 @@ function PickupEditor({ req, onDone }) {
           ))}
         </div>
       </div>
+
       <div className="field">
-        <label>Auto-detected Categories — tap to override</label>
+        <label>Categories</label>
         <div className="reason-chips">
           {BOOK_CATEGORIES.map((c) => (
             <button
@@ -333,18 +435,27 @@ function PickupEditor({ req, onDone }) {
           ))}
         </div>
       </div>
+
       <div className="notice" style={{ marginBottom: 10 }}>
         <span>
-          Confirming will: mark this request <strong>Picked Up &amp; Credited</strong>, credit{" "}
-          <strong>{inr(req.payout || 0)}</strong> to the seller&apos;s wallet, and publish the
-          book live with the next sequential book code.
+          <strong>Zero-Inventory Publish:</strong> Book goes live on Browse Catalog immediately. Payout{" "}
+          <strong>{inr(Number(finalPayout || 0))}</strong>:{" "}
+          <strong>
+            {isBuyback
+              ? instantCredit
+                ? "Credited Instantly to Wallet (Trusted)"
+                : "Credited to Wallet After Pickup"
+              : "Hand-to-Hand Cash / UPI at Pickup"}
+          </strong>.
         </span>
       </div>
+
       <div className="action-btn-row">
-        <button className="btn btn-emerald btn-sm" disabled={busy} onClick={confirm}>
-          {busy ? "Processing…" : "Confirm Pickup & Credit Wallet"}
+        <button type="button" className="btn btn-emerald btn-sm" disabled={busy} onClick={confirmPublish}>
+          {busy ? "Publishing…" : "Approve & Publish Live to Catalog"}
         </button>
       </div>
+
       {zoom && (
         <ImageZoom images={[finalCover]} caption="Selected cover" onClose={() => setZoom(false)} />
       )}
@@ -352,17 +463,19 @@ function PickupEditor({ req, onDone }) {
   );
 }
 
-function RequestCard({ req, seller, address, onRefresh }) {
+function RequestCard({ req, seller, address, bookInfo, onRefresh }) {
   const { pushToast } = useApp();
   const [zoom, setZoom] = useState(null);
-  const [openPanel, setOpenPanel] = useState(null); // 'counter' | 'hold' | 'reject' | 'pickup'
+  const [openPanel, setOpenPanel] = useState(null);
+  const [showHistory, setShowHistory] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [refMrp, setRefMrp] = useState(null);
 
   const canAct = req.status === "Pending Review" || req.status === "On Hold - Action Needed";
+  const isApprovedStage =
+    req.status === "Approved - Ready for Pickup" || req.status === "Approved - Wallet Credited";
 
-  // reference market MRP for the red-flag check (auto-fetched for open cards)
   useEffect(() => {
     if (!canAct || refMrp !== null) return;
     let alive = true;
@@ -372,8 +485,7 @@ function RequestCard({ req, seller, address, onRefresh }) {
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canAct, req.title, req.author]);
+  }, [canAct, refMrp, req.title, req.author]);
 
   const mrpMismatch =
     refMrp &&
@@ -382,9 +494,9 @@ function RequestCard({ req, seller, address, onRefresh }) {
     Number(req.printed_mrp) > refMrp * 1.15;
 
   const photos = [
-    { key: "front", label: "Front", src: req.photo_front },
-    { key: "back", label: "Back", src: req.photo_back },
-    { key: "side", label: "Side", src: req.photo_side },
+    { key: "front", label: "1. Front Cover", src: req.photo_front },
+    { key: "back", label: "2. Back Cover (MRP)", src: req.photo_back },
+    { key: "side", label: "3. Side / Edges", src: req.photo_side },
   ].filter((p) => p.src);
 
   const updateStatus = async (patch, successMsg) => {
@@ -404,16 +516,71 @@ function RequestCard({ req, seller, address, onRefresh }) {
     onRefresh();
   };
 
+  const cancelAndHideFromCatalog = async () => {
+    setBusy(true);
+    if (req.published_book_id) {
+      await supabase
+        .from("books")
+        .update({ status: "Unavailable" })
+        .eq("id", req.published_book_id);
+    }
+    await updateStatus(
+      { status: "Rejected", offer_reason: "Listing removed / Pickup cancelled by ReShift" },
+      "Book removed from live catalog & request cancelled"
+    );
+  };
+
+  const settlePickup = async () => {
+    setBusy(true);
+    try {
+      const alreadyCredited = req.status === "Approved - Wallet Credited";
+      if (req.payout_mode === "wallet" && !alreadyCredited && Number(req.payout) > 0) {
+        const { data: prof } = await supabase
+          .from("profiles")
+          .select("wallet_balance")
+          .eq("id", req.user_id)
+          .single();
+        const newBal = Number(prof?.wallet_balance || 0) + Number(req.payout);
+        await supabase
+          .from("profiles")
+          .update({ wallet_balance: newBal })
+          .eq("id", req.user_id);
+      }
+      await updateStatus(
+        { status: "Picked Up & Credited" },
+        req.payout_mode === "wallet"
+          ? alreadyCredited
+            ? "Pickup confirmed (wallet was already credited)"
+            : `Picked up & ${inr(req.payout)} credited to seller wallet`
+          : `Picked up & ${inr(req.payout)} settled via Cash/UPI`
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const waNumber = seller?.mobile ? `91${seller.mobile.replace(/\D/g, "").slice(-10)}` : null;
   const waText = encodeURIComponent(
     `Hi ${seller?.full_name || "there"}! Regarding your ReShift listing "${req.title}": ${note || req.admin_note || ""} — ReShift Team`
   );
 
+  const historyList = Array.isArray(bookInfo?.history_log) ? bookInfo.history_log : [];
+
   return (
     <div className="req-card">
       <div className="listing-head">
         <div style={{ minWidth: 0 }}>
-          <div className="inv-title">{req.title}</div>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <div className="inv-title">{req.title}</div>
+            {bookInfo?.book_code && (
+              <span className="user-code-badge">{bookInfo.book_code}</span>
+            )}
+            {bookInfo?.resell_count > 1 && (
+              <span className="chip emerald" style={{ fontSize: 10.5 }}>
+                Cycle #{bookInfo.resell_count}
+              </span>
+            )}
+          </div>
           <div className="inv-author">
             {req.author} · {req.language || "English"} · {req.condition_grade}
             {(Array.isArray(req.categories) && req.categories.length) ? ` · ${req.categories.join(", ")}` : ""}
@@ -422,7 +589,17 @@ function RequestCard({ req, seller, address, onRefresh }) {
         <StatusBadge status={req.status} />
       </div>
 
-      {/* auto MRP red-flag */}
+      {req.is_buyback && (
+        <div className="notice mt-8" style={{ background: "var(--emerald-soft)", borderColor: "var(--emerald)" }}>
+          <span>
+            🔄 <strong>ReShift Buyback Detected</strong>
+            {req.previous_book_code ? ` (Prev Code: ${req.previous_book_code})` : ""}
+            {req.previous_condition ? ` · Bought as: ${req.previous_condition}` : ""}
+            {" — "}Wallet Credit Mode (15%–20%)
+          </span>
+        </div>
+      )}
+
       {canAct && mrpMismatch && (
         <div className="mrp-flag mt-8">
           ⚠ MRP Mismatch: Listed {inr(req.printed_mrp)} vs Ref ~{inr(refMrp)}
@@ -435,7 +612,6 @@ function RequestCard({ req, seller, address, onRefresh }) {
         </div>
       )}
 
-      {/* seller block */}
       <div className="seller-box">
         <div className="seller-row">
           <div className="avatar" style={{ width: 40, height: 40, fontSize: 16 }}>
@@ -482,17 +658,22 @@ function RequestCard({ req, seller, address, onRefresh }) {
         )}
       </div>
 
-      {/* photos */}
-      <div className="photo-strip">
+      <div className="photo-strip" style={{ gap: 10 }}>
         {photos.map((p) => (
-          <button key={p.key} className="photo-thumb" onClick={() => setZoom(photos.indexOf(p))} aria-label={`View ${p.label} photo`}>
-            <img src={p.src} alt={`${p.label} photo`} loading="lazy" />
-            <span className="photo-tag">{p.label}</span>
-          </button>
+          <div key={p.key} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
+            <button
+              type="button"
+              className="photo-thumb"
+              onClick={() => setZoom(photos.indexOf(p))}
+              aria-label={`View ${p.label}`}
+            >
+              <img src={p.src} alt={p.label} loading="lazy" />
+            </button>
+            <span style={{ fontSize: 11, fontWeight: 600, color: "var(--ink-soft)" }}>{p.label}</span>
+          </div>
         ))}
       </div>
 
-      {/* details */}
       <div className="listing-amounts">
         <span>
           Seller MRP:{" "}
@@ -502,12 +683,38 @@ function RequestCard({ req, seller, address, onRefresh }) {
             <strong>{inr(req.printed_mrp)}</strong>
           )}
         </span>
-        <span>Auto Payout: <strong style={{ color: "var(--emerald-deep)" }}>{req.payout ? inr(req.payout) : "—"}</strong></span>
+        <span>
+          Payout ({req.payout_mode === "wallet" ? "Wallet" : "Cash/UPI"}):{" "}
+          <strong style={{ color: "var(--emerald-deep)" }}>{req.payout ? inr(req.payout) : "—"}</strong>
+        </span>
         <span>
           Submitted: {new Date(req.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
         </span>
       </div>
+
       {req.notes && <div className="req-notes">Seller notes: {req.notes}</div>}
+
+      {historyList.length > 0 && (
+        <div className="mt-8">
+          <button
+            type="button"
+            className="manual-link"
+            onClick={() => setShowHistory(!showHistory)}
+          >
+            {showHistory ? "Hide Book Resell History ▲" : `View Book Resell History (${historyList.length} cycle${historyList.length > 1 ? "s" : ""}) ▼`}
+          </button>
+          {showHistory && (
+            <div className="notice mt-8" style={{ flexDirection: "column", alignItems: "flex-start", gap: 6 }}>
+              {historyList.map((h, idx) => (
+                <div key={idx} style={{ fontSize: 12 }}>
+                  <strong>Cycle #{h.cycle} ({h.book_code}):</strong> {h.seller_name} ({h.seller_code}) · {h.condition} · {inr(h.payout)} ({h.payout_mode}) · {new Date(h.date).toLocaleDateString("en-IN")}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {req.status === "Counter-Offer Received" && (
         <div className="offer-box mt-8">
           Offer sent: <strong>{inr(req.counter_offer)}</strong> — {req.offer_reason}. Waiting for seller&apos;s response.
@@ -517,26 +724,77 @@ function RequestCard({ req, seller, address, onRefresh }) {
         <div className="notice mt-8">{req.offer_reason}</div>
       )}
 
-      {/* actions */}
       {canAct && (
         <div className="action-btn-row">
-          <button className="btn btn-emerald btn-sm" disabled={busy}
-            onClick={() => updateStatus({ status: "Approved - Ready for Pickup", reference_mrp: refMrp, offered_at: new Date().toISOString() }, `${req.title} approved for pickup`)}>
-            <CheckIcon size={15} /> Approve
+          <button
+            type="button"
+            className="btn btn-emerald btn-sm"
+            disabled={busy}
+            onClick={() => setOpenPanel(openPanel === "approve" ? null : "approve")}
+          >
+            <CheckIcon size={15} /> Approve &amp; Publish Live
           </button>
-          <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setOpenPanel(openPanel === "counter" ? null : "counter")}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={busy}
+            onClick={() => setOpenPanel(openPanel === "counter" ? null : "counter")}
+          >
             Counter-Offer
           </button>
-          <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setOpenPanel(openPanel === "hold" ? null : "hold")}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={busy}
+            onClick={() => setOpenPanel(openPanel === "hold" ? null : "hold")}
+          >
             On Hold
           </button>
-          <button className="btn btn-danger-ghost btn-sm" disabled={busy} onClick={() => setOpenPanel(openPanel === "reject" ? null : "reject")}>
+          <button
+            type="button"
+            className="btn btn-danger-ghost btn-sm"
+            disabled={busy}
+            onClick={() => setOpenPanel(openPanel === "reject" ? null : "reject")}
+          >
             Reject
           </button>
         </div>
       )}
 
-      {/* amazon MRP check */}
+      {isApprovedStage && (
+        <div className="offer-box approved mt-8">
+          <div style={{ fontSize: 12.5, marginBottom: 8 }}>
+            <strong>Live on Catalog</strong> ({bookInfo?.book_code || "Published"}) ·{" "}
+            {req.status === "Approved - Wallet Credited"
+              ? `${inr(req.payout)} already credited to trusted buyer's wallet. Pick up book during delivery.`
+              : `Settle ${inr(req.payout)} via ${req.payout_mode === "wallet" ? "ReShift Wallet" : "Hand-to-Hand Cash / UPI"} when picked up.`}
+          </div>
+          <div className="action-btn-row" style={{ marginTop: 0 }}>
+            <button
+              type="button"
+              className="btn btn-emerald btn-sm"
+              disabled={busy}
+              onClick={settlePickup}
+            >
+              <CheckIcon size={15} />{" "}
+              {req.status === "Approved - Wallet Credited"
+                ? "Confirm Book Picked Up"
+                : req.payout_mode === "wallet"
+                  ? "Mark Picked Up & Credit Wallet"
+                  : "Mark Picked Up (Cash/UPI Paid)"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger-ghost btn-sm"
+              disabled={busy}
+              onClick={cancelAndHideFromCatalog}
+            >
+              Remove from Catalog / Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
       {canAct && (
         <a
           className="amazon-link"
@@ -548,8 +806,12 @@ function RequestCard({ req, seller, address, onRefresh }) {
         </a>
       )}
 
+      {openPanel === "approve" && canAct && (
+        <ApprovePublishEditor req={req} onDone={() => { setOpenPanel(null); onRefresh(); }} />
+      )}
+
       {openPanel === "counter" && canAct && (
-        <CounterEditor req={req} sellerMobile={seller?.mobile} onDone={() => { setOpenPanel(null); onRefresh(); }} />
+        <CounterEditor req={req} sellerMobile={seller?.mobile} refMrp={refMrp} onDone={() => { setOpenPanel(null); onRefresh(); }} />
       )}
 
       {openPanel === "hold" && canAct && (
@@ -587,15 +849,11 @@ function RequestCard({ req, seller, address, onRefresh }) {
         </div>
       )}
 
-      {req.status === "Approved - Ready for Pickup" && (
-        <PickupEditor req={req} onDone={onRefresh} />
-      )}
-
       {zoom !== null && (
         <ImageZoom
           images={photos.map((p) => p.src)}
           index={zoom}
-          caption={`${req.title} — inspection photos`}
+          caption={`${req.title} — ${photos[zoom]?.label || "inspection photo"}`}
           onClose={() => setZoom(null)}
         />
       )}
@@ -604,10 +862,10 @@ function RequestCard({ req, seller, address, onRefresh }) {
 }
 
 export default function AdminSellRequests({ demoData = null, onCountChange }) {
-  const { pushToast } = useApp();
   const [requests, setRequests] = useState(null);
   const [sellers, setSellers] = useState({});
   const [addresses, setAddresses] = useState({});
+  const [booksMap, setBooksMap] = useState({});
   const [filter, setFilter] = useState("All");
 
   const load = async () => {
@@ -627,22 +885,28 @@ export default function AdminSellRequests({ demoData = null, onCountChange }) {
 
     if (reqs?.length) {
       const ids = [...new Set(reqs.map((r) => r.user_id))];
-      const { data: profs } = await supabase
-        .from("profiles")
-        .select("id, user_code, full_name, mobile, email")
-        .in("id", ids);
-      const { data: addrs } = await supabase
-        .from("addresses")
-        .select("*")
-        .in("user_id", ids);
+      const bookIds = reqs.map((r) => r.published_book_id).filter(Boolean);
+
+      const [{ data: profs }, { data: addrs }, { data: bks }] = await Promise.all([
+        supabase.from("profiles").select("id, user_code, full_name, mobile, email").in("id", ids),
+        supabase.from("addresses").select("*").in("user_id", ids),
+        bookIds.length
+          ? supabase.from("books").select("id, book_code, resell_count, history_log").in("id", bookIds)
+          : Promise.resolve({ data: [] }),
+      ]);
+
       const sMap = {};
       (profs || []).forEach((p) => (sMap[p.id] = p));
       const aMap = {};
       (addrs || []).forEach((a) => {
-        if (!aMap[a.user_id]) aMap[a.user_id] = a; // first saved
+        if (!aMap[a.user_id]) aMap[a.user_id] = a;
       });
+      const bMap = {};
+      (bks || []).forEach((b) => (bMap[b.id] = b));
+
       setSellers(sMap);
       setAddresses(aMap);
+      setBooksMap(bMap);
     }
   };
 
@@ -651,7 +915,16 @@ export default function AdminSellRequests({ demoData = null, onCountChange }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const filters = ["All", "Pending Review", "Counter-Offer Received", "Approved - Ready for Pickup", "On Hold - Action Needed", "Picked Up & Credited", "Rejected"];
+  const filters = [
+    "All",
+    "Pending Review",
+    "Approved - Ready for Pickup",
+    "Approved - Wallet Credited",
+    "Counter-Offer Received",
+    "On Hold - Action Needed",
+    "Picked Up & Credited",
+    "Rejected",
+  ];
   const shown = (requests || []).filter((r) => filter === "All" || r.status === filter);
 
   return (
@@ -683,6 +956,7 @@ export default function AdminSellRequests({ demoData = null, onCountChange }) {
             req={r}
             seller={sellers[r.user_id]}
             address={addresses[r.user_id]}
+            bookInfo={booksMap[r.published_book_id]}
             onRefresh={load}
           />
         ))
