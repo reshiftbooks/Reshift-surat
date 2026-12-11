@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import { SURAT_AREAS, inr, CANCEL_WINDOW_MS, DELIVERY_NOTE } from "@/lib/constants";
+import { SURAT_AREAS, inr, round5, CANCEL_WINDOW_MS, DELIVERY_NOTE } from "@/lib/constants";
 import { useApp } from "@/lib/AppContext";
 import { PanelSkeleton } from "@/components/Skeletons";
 import { ProfileIcon, PinIcon, EditIcon, PlusIcon, LogoutIcon, CloseIcon, HeartIcon, SellIcon, CartIcon } from "@/components/Icons";
@@ -11,14 +11,20 @@ import BookCard from "@/components/BookCard";
 import BookSheet from "@/components/BookSheet";
 
 const EMPTY_ADDR = { house: "", apartment: "", street: "", area: "Varachha", pincode: "" };
-
 const PINCODE_RE = /^[1-9][0-9]{5}$/;
+
+export function calcBuybackCredit(sellingPrice, condition = "Good") {
+  const sp = Number(sellingPrice || 0);
+  if (!sp) return 0;
+  const pct = condition === "Mint" ? 0.20 : condition === "Good" ? 0.17 : 0.15;
+  return Math.max(15, round5(sp * pct));
+}
 
 export default function ProfilePage() {
   const { session, profile, requireAuth, pushToast, fetchProfile, signOut, wishlist } = useApp();
   const router = useRouter();
   const [addresses, setAddresses] = useState(null);
-  const [editing, setEditing] = useState(null); // null | address object | EMPTY_ADDR
+  const [editing, setEditing] = useState(null);
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [savedOpen, setSelected] = useState(null);
@@ -40,10 +46,15 @@ export default function ProfilePage() {
   }, [session]);
 
   const resellBook = (item) => {
+    const credit = calcBuybackCredit(item.selling_price, item.condition_grade || "Good");
     const qs = new URLSearchParams({
       title: item.title || "",
       author: item.author || "",
       language: item.language || "English",
+      buyback: "1",
+      book_code: item.book_code || "",
+      prev_cond: item.condition_grade || "Good",
+      credit: String(credit),
     });
     if (item.printed_mrp) qs.set("mrp", String(Math.round(item.printed_mrp)));
     router.push(`/sell?${qs.toString()}`);
@@ -93,7 +104,6 @@ export default function ProfilePage() {
   }
 
   const initial = (profile?.full_name || "R").trim().charAt(0).toUpperCase();
-
   const set = (k) => (e) => setEditing((a) => ({ ...a, [k]: e.target.value }));
 
   const validate = () => {
@@ -161,7 +171,6 @@ export default function ProfilePage() {
       <h1 className="page-title">Account</h1>
       <p className="page-sub">Details stay private. Buyers and sellers never see each other&apos;s identities.</p>
 
-      {/* identity card */}
       <div className="panel fade-in">
         <div className="profile-head">
           <div className="avatar">{initial}</div>
@@ -177,7 +186,6 @@ export default function ProfilePage() {
         </div>
       </div>
 
-      {/* saved address */}
       <div className="panel">
         <h3 className="panel-title">
           <PinIcon size={16} /> Saved Address
@@ -222,7 +230,6 @@ export default function ProfilePage() {
           ))
         )}
 
-        {/* address form */}
         {editing && (
           <form onSubmit={saveAddress} noValidate className="fade-in" style={{ marginTop: 16, borderTop: "1px solid var(--line)", paddingTop: 16 }}>
             <h4 style={{ margin: "0 0 12px", fontSize: 13.5, fontWeight: 700 }}>
@@ -272,7 +279,6 @@ export default function ProfilePage() {
         )}
       </div>
 
-      {/* my orders */}
       <div className="panel">
         <h3 className="panel-title"><CartIcon size={16} /> My Orders
           <span className="chip" style={{ marginLeft: 4 }}>{orders?.length ?? 0}</span>
@@ -294,8 +300,7 @@ export default function ProfilePage() {
             const items = Array.isArray(o.items) ? o.items : [];
             const age = Date.now() - new Date(o.created_at).getTime();
             const cancelLeft = CANCEL_WINDOW_MS - age;
-            const cancellable =
-              o.status === "Order Placed" && cancelLeft > 0;
+            const cancellable = o.status === "Order Placed" && cancelLeft > 0;
             const minsLeft = Math.max(0, Math.ceil(cancelLeft / 60000));
             const couponDiscount = Number(o.coupon_discount || 0);
             return (
@@ -309,20 +314,23 @@ export default function ProfilePage() {
                   </div>
                   <span className={`sr-badge ${cls}`}>{o.status}</span>
                 </div>
-                {items.map((it, i) => (
-                  <div className="order-item" key={i}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="order-item-title">{it.title}</div>
-                      <div className="meta-line">{it.author} · {it.language || "English"} · {it.book_code}</div>
+                {items.map((it, i) => {
+                  const credit = calcBuybackCredit(it.selling_price, it.condition_grade || "Good");
+                  return (
+                    <div className="order-item" key={i}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="order-item-title">{it.title}</div>
+                        <div className="meta-line">{it.author} · {it.language || "English"} · {it.book_code}</div>
+                      </div>
+                      <strong style={{ fontSize: 13 }}>{inr(it.selling_price)}</strong>
+                      {o.status === "Delivered" && (
+                        <button className="btn btn-emerald btn-sm resell-btn" onClick={() => resellBook(it)}>
+                          <SellIcon size={14} /> Resell · Get {inr(credit)} Wallet
+                        </button>
+                      )}
                     </div>
-                    <strong style={{ fontSize: 13 }}>{inr(it.selling_price)}</strong>
-                    {o.status === "Delivered" && (
-                      <button className="btn btn-ghost btn-sm resell-btn" onClick={() => resellBook(it)}>
-                        <SellIcon size={14} /> Resell This Book
-                      </button>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
                 <div className="listing-amounts">
                   <span>Items: <strong>{inr(o.subtotal)}</strong></span>
                   {couponDiscount > 0 && <span>Coupon: <strong className="em">− {inr(couponDiscount)}</strong></span>}
@@ -355,7 +363,6 @@ export default function ProfilePage() {
         )}
       </div>
 
-      {/* saved books (wishlist) */}
       <div className="panel">
         <h3 className="panel-title"><HeartIcon size={16} /> Saved Books
           <span className="chip" style={{ marginLeft: 4 }}>{wishlist.length}</span>
@@ -375,7 +382,6 @@ export default function ProfilePage() {
         )}
       </div>
 
-      {/* account actions */}
       <div className="panel">
         <h3 className="panel-title"><ProfileIcon size={16} /> Account</h3>
         <button className="btn btn-danger-ghost btn-block" onClick={signOut}>
