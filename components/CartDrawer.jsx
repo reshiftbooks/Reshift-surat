@@ -273,7 +273,7 @@ export default function CartDrawer() {
                 </div>
               ) : (
                 <div className="min-order-box unlocked">
-                  <CheckIcon size={14} /> Minimum order met — Free Surat delivery unlocked
+                  <CheckIcon size={14} /> Minimum met — {DELIVERY_NOTE}
                 </div>
               )}
 
@@ -385,7 +385,7 @@ export default function CartDrawer() {
                 </div>
                 {checkoutView && (
                   <div className="hint" style={{ marginTop: 8 }}>
-                    {DELIVERY_NOTE} · payable by Cash/UPI at your door
+                    Payable by Cash/UPI at your door
                   </div>
                 )}
               </div>
