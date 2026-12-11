@@ -22,22 +22,74 @@ export default function WishlistDrawer({ open, onClose }) {
         role="dialog"
         aria-modal="true"
         aria-label="Saved books wishlist"
+        style={{
+          display: "flex",
+          justifyContent: "flex-end",
+          alignItems: "stretch",
+          padding: 0,
+        }}
       >
-        <div className="drawer" onClick={(e) => e.stopPropagation()}>
-          <div className="drawer-head">
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            width: "100%",
+            maxWidth: 420,
+            height: "100%",
+            background: "var(--surface, #ffffff)",
+            color: "var(--ink, #111827)",
+            boxShadow: "-8px 0 32px rgba(0, 0, 0, 0.18)",
+            display: "flex",
+            flexDirection: "column",
+            overflow: "hidden",
+          }}
+        >
+          {/* Header */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "16px 18px",
+              borderBottom: "1px solid var(--line, #e5e7eb)",
+              background: "var(--surface, #ffffff)",
+            }}
+          >
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <HeartIcon size={18} />
-              <strong>Saved Books</strong>
+              <strong style={{ fontSize: 16 }}>Saved Books</strong>
               <span className="chip">{wishlist.length}</span>
             </div>
-            <button className="sheet-close" onClick={onClose} aria-label="Close saved books">
-              <CloseIcon size={17} />
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close saved books"
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: "50%",
+                border: "1px solid var(--line, #e5e7eb)",
+                background: "var(--bg, #f9fafb)",
+                color: "var(--ink, #111827)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+              }}
+            >
+              <CloseIcon size={16} />
             </button>
           </div>
 
-          <div className="drawer-body">
+          {/* Body */}
+          <div
+            style={{
+              flex: 1,
+              overflowY: "auto",
+              padding: "8px 18px 24px",
+            }}
+          >
             {wishlist.length === 0 ? (
-              <div className="empty" style={{ padding: "36px 16px" }}>
+              <div className="empty" style={{ padding: "48px 16px" }}>
                 <div className="empty-icon"><HeartIcon size={26} /></div>
                 <div className="empty-title">No saved books yet</div>
                 <p>Tap the heart on any book while browsing to keep it here for later.</p>
@@ -49,13 +101,12 @@ export default function WishlistDrawer({ open, onClose }) {
                 return (
                   <div
                     key={b.id}
-                    className="order-item"
                     style={{
                       display: "flex",
                       alignItems: "center",
                       gap: 12,
-                      padding: "12px 0",
-                      borderBottom: "1px solid var(--line-soft)",
+                      padding: "14px 0",
+                      borderBottom: "1px solid var(--line-soft, #f3f4f6)",
                     }}
                   >
                     <img
@@ -63,12 +114,13 @@ export default function WishlistDrawer({ open, onClose }) {
                       alt={b.title}
                       onClick={() => setSelectedBook(b)}
                       style={{
-                        width: 48,
-                        height: 68,
+                        width: 50,
+                        height: 72,
                         objectFit: "cover",
                         borderRadius: 8,
                         cursor: "pointer",
                         flexShrink: 0,
+                        border: "1px solid var(--line-soft, #e5e7eb)",
                       }}
                     />
                     <div
@@ -79,8 +131,8 @@ export default function WishlistDrawer({ open, onClose }) {
                       <div className="meta-line">
                         {b.author} · {b.condition_grade}
                       </div>
-                      <div style={{ marginTop: 4, display: "flex", alignItems: "center", gap: 8 }}>
-                        <strong style={{ fontSize: 13.5, color: "var(--emerald-deep)" }}>
+                      <div style={{ marginTop: 5, display: "flex", alignItems: "center", gap: 8 }}>
+                        <strong style={{ fontSize: 14, color: "var(--emerald-deep)" }}>
                           {inr(b.selling_price)}
                         </strong>
                         {sold && (
