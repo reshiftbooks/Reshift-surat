@@ -19,7 +19,9 @@ export default function AdminOrders() {
   const { pushToast } = useApp();
   const [orders, setOrders] = useState(null);
   const [buyers, setBuyers] = useState({});
-  const [filter, setFilter] = useState("All");
+  const [areaFilter, setAreaFilter] = useState("All");
+  const [statusFilter, setStatusFilter] = useState("All");
+  const [period, setPeriod] = useState("all"); // today | month | all
   const [busyId, setBusyId] = useState(null);
 
   const load = async () => {
@@ -46,6 +48,27 @@ export default function AdminOrders() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const buildOutForDeliveryWaUrl = (order, buyer) => {
+    const waNumber = buyer?.mobile ? `91${buyer.mobile.replace(/\D/g, "").slice(-10)}` : null;
+    if (!waNumber) return null;
+    const items = Array.isArray(order.items) ? order.items : [];
+    const bookNames = items.map((it) => `• ${it.title}`).join("\n");
+    const payLine =
+      Number(order.payable || 0) > 0
+        ? `Payable Amount: *${inr(order.payable)}* (Cash / UPI on delivery)`
+        : `Payable Amount: *₹0* (Paid via ReShift Wallet)`;
+
+    const msg =
+      `Hi ${buyer?.full_name || "there"}! 👋\n\n` +
+      `Your ReShift order *${order.order_code}* (${items.length} book${items.length > 1 ? "s" : ""}) is *Out for Delivery today*! 🚚📚\n\n` +
+      `${bookNames}\n\n` +
+      `${payLine}\n` +
+      `Address: ${order.address?.house || ""}, ${order.address?.area || ""}, Surat\n\n` +
+      `Please keep the amount ready. See you soon!\n— *ReShift Team*`;
+
+    return `https://wa.me/${waNumber}?text=${encodeURIComponent(msg)}`;
+  };
+
   const setStatus = async (order, status) => {
     setBusyId(order.id);
     const { error } = await supabase.from("orders").update({ status }).eq("id", order.id);
@@ -56,12 +79,51 @@ export default function AdminOrders() {
     }
     setOrders((os) => os.map((o) => (o.id === order.id ? { ...o, status } : o)));
     pushToast(`${order.order_code} → ${status}`, "success");
+
+    // Auto-open WhatsApp notification when marked Out for Delivery
+    if (status === "Out for Delivery") {
+      const waUrl = buildOutForDeliveryWaUrl(order, buyers[order.user_id]);
+      if (waUrl) {
+        window.open(waUrl, "_blank", "noopener,noreferrer");
+      }
+    }
   };
 
-  const areasInUse = [...new Set((orders || []).map((o) => o.area))].sort();
-  const filterOptions = ["All", ...SURAT_AREAS.filter((a) => areasInUse.includes(a))];
+  // Sales History Analytics (Today / This Month / All Time)
+  const now = new Date();
+  const periodOrders = (orders || []).filter((o) => {
+    if (o.status === "Cancelled") return false;
+    const d = new Date(o.created_at);
+    if (period === "today") {
+      return (
+        d.getDate() === now.getDate() &&
+        d.getMonth() === now.getMonth() &&
+        d.getFullYear() === now.getFullYear()
+      );
+    }
+    if (period === "month") {
+      return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+    }
+    return true;
+  });
 
-  const shown = (orders || []).filter((o) => filter === "All" || o.area === filter);
+  const deliveredOrders = periodOrders.filter((o) => o.status === "Delivered");
+  const totalBooksSold = deliveredOrders.reduce(
+    (sum, o) => sum + (Array.isArray(o.items) ? o.items.length : 0),
+    0
+  );
+  const totalCashCollected = deliveredOrders.reduce((sum, o) => sum + Number(o.payable || 0), 0);
+  const totalWalletUsed = deliveredOrders.reduce((sum, o) => sum + Number(o.wallet_applied || 0), 0);
+
+  const areasInUse = [...new Set((orders || []).map((o) => o.area))].sort();
+  const areaOptions = ["All", ...SURAT_AREAS.filter((a) => areasInUse.includes(a))];
+  const statusOptions = ["All", "Order Placed", "Out for Delivery", "Delivered", "Cancelled"];
+
+  const shown = (orders || []).filter(
+    (o) =>
+      (areaFilter === "All" || o.area === areaFilter) &&
+      (statusFilter === "All" || o.status === statusFilter)
+  );
   const batchCount = shown.filter((o) => o.status !== "Delivered" && o.status !== "Cancelled").length;
   const batchBooks = shown.reduce(
     (s, o) => s + (o.status !== "Delivered" && o.status !== "Cancelled" ? (Array.isArray(o.items) ? o.items.length : 0) : 0),
@@ -70,24 +132,95 @@ export default function AdminOrders() {
 
   return (
     <div className="panel mt-14">
-      <h3 className="panel-title">Orders · Delivery Dispatch</h3>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+        <h3 className="panel-title" style={{ margin: 0 }}>Orders &amp; Sales History</h3>
+        <div style={{ display: "flex", gap: 6 }}>
+          {[
+            { id: "today", label: "Today" },
+            { id: "month", label: "This Month" },
+            { id: "all", label: "All Time" },
+          ].map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={`chip-btn ${period === p.id ? "active" : ""}`}
+              onClick={() => setPeriod(p.id)}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
-      <div className="pill-row" style={{ paddingTop: 0 }}>
-        {filterOptions.map((f) => {
-          const n = f === "All" ? (orders || []).length : (orders || []).filter((o) => o.area === f).length;
+      {/* Sales Summary Strip */}
+      {orders !== null && (
+        <div
+          className="notice mt-14"
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))",
+            gap: 10,
+            padding: "12px 14px",
+          }}
+        >
+          <div>
+            <div className="muted" style={{ fontSize: 11 }}>Delivered Orders</div>
+            <strong style={{ fontSize: 16 }}>{deliveredOrders.length}</strong>
+          </div>
+          <div>
+            <div className="muted" style={{ fontSize: 11 }}>Books Sold</div>
+            <strong style={{ fontSize: 16 }}>{totalBooksSold}</strong>
+          </div>
+          <div>
+            <div className="muted" style={{ fontSize: 11 }}>Cash / UPI Sales</div>
+            <strong style={{ fontSize: 16, color: "var(--emerald-deep)" }}>{inr(totalCashCollected)}</strong>
+          </div>
+          <div>
+            <div className="muted" style={{ fontSize: 11 }}>Wallet Redeemed</div>
+            <strong style={{ fontSize: 16 }}>{inr(totalWalletUsed)}</strong>
+          </div>
+        </div>
+      )}
+
+      {/* Status Filter */}
+      <div className="pill-row" style={{ paddingTop: 12, paddingBottom: 4 }}>
+        {statusOptions.map((st) => {
+          const n = st === "All" ? (orders || []).length : (orders || []).filter((o) => o.status === st).length;
           return (
-            <button key={f} className={`pill ${filter === f ? "active" : ""}`} onClick={() => setFilter(f)}>
-              {f}{n ? ` (${n})` : ""}
+            <button
+              key={st}
+              className={`pill ${statusFilter === st ? "active" : ""}`}
+              onClick={() => setStatusFilter(st)}
+            >
+              {st}{n ? ` (${n})` : ""}
             </button>
           );
         })}
       </div>
 
+      {/* Area Filter */}
+      {areaOptions.length > 1 && (
+        <div className="pill-row" style={{ paddingTop: 4 }}>
+          {areaOptions.map((f) => {
+            const n = f === "All" ? (orders || []).length : (orders || []).filter((o) => o.area === f).length;
+            return (
+              <button
+                key={f}
+                className={`pill ${areaFilter === f ? "active" : ""}`}
+                onClick={() => setAreaFilter(f)}
+              >
+                {f}{n ? ` (${n})` : ""}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {orders !== null && shown.length > 0 && (
         <div className="autocat-strip" style={{ marginTop: 10 }}>
           <CartIcon size={14} />
           <span>
-            This route: <strong>{batchCount} open orders · {batchBooks} books</strong> — delivery in 5–7 working days
+            Active route: <strong>{batchCount} open orders · {batchBooks} books</strong> — delivery in 5–7 working days
           </span>
         </div>
       )}
@@ -98,15 +231,16 @@ export default function AdminOrders() {
         <div className="empty">
           <div className="empty-icon"><CartIcon size={24} /></div>
           <div className="empty-title">No orders here</div>
-          <p>Customer orders will appear after the first checkout.</p>
+          <p>No orders match the selected filter.</p>
         </div>
       ) : (
         shown.map((o) => {
           const buyer = buyers[o.user_id];
           const waNumber = buyer?.mobile ? `91${buyer.mobile.replace(/\D/g, "").slice(-10)}` : null;
           const items = Array.isArray(o.items) ? o.items : [];
-          const waText = encodeURIComponent(
-            `Hi ${buyer?.full_name || "there"}! Your ReShift order ${o.order_code} (${items.length} book${items.length > 1 ? "s" : ""}, ${inr(o.payable)} by Cash/UPI) will be delivered in 5–7 working days — we will confirm your delivery slot at ${o.address?.house || ""}, ${o.address?.area || ""}, Surat. Please keep the amount ready. — ReShift Team`
+          const outWaUrl = buildOutForDeliveryWaUrl(o, buyer);
+          const defaultWaText = encodeURIComponent(
+            `Hi ${buyer?.full_name || "there"}! Your ReShift order ${o.order_code} (${items.length} book${items.length > 1 ? "s" : ""}, ${inr(o.payable)} by Cash/UPI) will be delivered in 5–7 working days at ${o.address?.house || ""}, ${o.address?.area || ""}, Surat. — ReShift Team`
           );
           return (
             <div key={o.id} className="req-card">
@@ -114,13 +248,12 @@ export default function AdminOrders() {
                 <div style={{ minWidth: 0 }}>
                   <div className="inv-title">Order {o.order_code}</div>
                   <div className="meta-line">
-                    {new Date(o.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
+                    {new Date(o.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}
                   </div>
                 </div>
                 <span className={`sr-badge ${STATUS_CLS[o.status] || "pending"}`}>{o.status}</span>
               </div>
 
-              {/* buyer + whatsapp */}
               <div className="seller-box">
                 <div className="seller-row">
                   <div className="avatar" style={{ width: 40, height: 40, fontSize: 16 }}>
@@ -139,11 +272,11 @@ export default function AdminOrders() {
                     {waNumber && (
                       <a
                         className="mini-btn"
-                        href={`https://wa.me/${waNumber}?text=${waText}`}
+                        href={o.status === "Out for Delivery" && outWaUrl ? outWaUrl : `https://wa.me/${waNumber}?text=${defaultWaText}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        aria-label="WhatsApp buyer confirmation"
-                        title="1-Click WhatsApp Confirmation"
+                        aria-label="WhatsApp buyer"
+                        title="Send WhatsApp Update"
                       >
                         <ChatIcon size={15} />
                       </a>
@@ -167,7 +300,6 @@ export default function AdminOrders() {
                 )}
               </div>
 
-              {/* items */}
               {items.map((it, i) => (
                 <div className="order-item" key={i}>
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -185,7 +317,6 @@ export default function AdminOrders() {
                 <span>Collect: <strong style={{ color: "var(--emerald-deep)" }}>{inr(o.payable)}</strong> Cash/UPI</span>
               </div>
 
-              {/* status toggles */}
               <div className="action-btn-row">
                 {STATUS_FLOW.map((s) => {
                   const currentIdx = STATUS_FLOW.indexOf(o.status);
