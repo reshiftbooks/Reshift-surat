@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useApp } from "@/lib/AppContext";
 import { inr } from "@/lib/constants";
-import { WalletIcon, SearchIcon, CartIcon, SunIcon, MoonIcon } from "./Icons";
+import { WalletIcon, SearchIcon, CartIcon, SunIcon, MoonIcon, HeartIcon } from "./Icons";
 
 const NAV = [
   { href: "/", label: "Browse" },
@@ -16,7 +16,7 @@ const NAV = [
 export default function Header() {
   const router = useRouter();
   const pathname = usePathname();
-  const { walletBalance, cart, setCartOpen, isAdmin, theme, toggleTheme } = useApp();
+  const { walletBalance, cart, setCartOpen, wishlist, isAdmin, theme, toggleTheme } = useApp();
 
   const onBrowse = pathname === "/";
 
@@ -70,6 +70,16 @@ export default function Header() {
 
         <button className="icon-btn" onClick={triggerSearch} aria-label="Search books">
           <SearchIcon size={19} />
+        </button>
+
+        <button
+          className="icon-btn"
+          onClick={() => router.push("/profile#saved")}
+          aria-label={`Saved books, ${wishlist?.length || 0} items`}
+          title="Saved Books"
+        >
+          <HeartIcon size={19} />
+          {(wishlist?.length || 0) > 0 && <span className="badge-count">{wishlist.length}</span>}
         </button>
 
         <button
