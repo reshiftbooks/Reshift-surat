@@ -9,12 +9,13 @@ import {
   SELL_TIERS,
   mapGoogleCategories,
   calcPayout,
+  round5,
   inr,
   SURAT_AREAS,
   PINCODE_RE,
 } from "@/lib/constants";
 import { useApp } from "@/lib/AppContext";
-import { CheckIcon, CameraIcon, CloseIcon, SellIcon, PinIcon, SearchIcon } from "./Icons";
+import { CheckIcon, CameraIcon, CloseIcon, SellIcon, SearchIcon } from "./Icons";
 
 const CONFIRM_TEXT =
   "I confirm this is an original readable copy with no torn/missing pages, water stains, or heavy markings.";
@@ -26,26 +27,31 @@ const STATUS_META = {
   "On Hold - Action Needed": { cls: "hold" },
   "Counter-Offer Received": { cls: "counter" },
   "Approved - Ready for Pickup": { cls: "approved" },
+  "Approved - Wallet Credited": { cls: "approved" },
   "Picked Up & Credited": { cls: "credited" },
   "Rejected": { cls: "rejected" },
 };
 
-/* ---------- built-in visual shooting guides (SVG) ---------- */
+const COND_RANK = { Mint: 3, Good: 2, Fair: 1 };
+
+function calcBuybackCredit(sellingPrice, condition = "Good") {
+  const sp = Number(sellingPrice || 0);
+  if (!sp) return 0;
+  const pct = condition === "Mint" ? 0.20 : condition === "Good" ? 0.17 : 0.15;
+  return Math.max(15, round5(sp * pct));
+}
 
 function GuideFront() {
   return (
     <svg className="guide-svg" viewBox="0 0 76 58" aria-hidden="true">
-      {/* camera frame corners */}
       <path d="M4 12V6a2 2 0 0 1 2-2h6" />
       <path d="M64 4h6a2 2 0 0 1 2 2v6" />
       <path d="M72 46v6a2 2 0 0 1-2 2h-6" />
       <path d="M12 54H6a2 2 0 0 1-2-2v-6" />
-      {/* flat book, top-down */}
       <rect x="20" y="12" width="36" height="34" rx="2.5" />
       <line x1="30" y1="12" x2="30" y2="46" />
       <line x1="35" y1="22" x2="50" y2="22" />
       <line x1="35" y1="28" x2="47" y2="28" />
-      {/* light sparkles */}
       <path d="M14 6l2.5 2.5M62 8l-2.5 2.5" strokeWidth="1.6" />
     </svg>
   );
@@ -56,7 +62,6 @@ function GuideBack() {
     <svg className="guide-svg" viewBox="0 0 76 58" aria-hidden="true">
       <rect x="20" y="8" width="36" height="42" rx="2.5" />
       <line x1="30" y1="8" x2="30" y2="50" />
-      {/* highlighted MRP + barcode box */}
       <rect x="34" y="30" width="18" height="14" rx="1.5" fill="rgba(5,150,105,0.14)" stroke="currentColor" />
       <text x="43" y="27" textAnchor="middle" fontSize="7.5" fontWeight="700" fill="currentColor" stroke="none" fontFamily="inherit">MRP ₹</text>
       <path d="M37 33v8M40 33v8M43 33v8M46 33v8M49 33v8" strokeWidth="1.4" />
@@ -67,12 +72,10 @@ function GuideBack() {
 function GuideSide() {
   return (
     <svg className="guide-svg" viewBox="0 0 76 58" aria-hidden="true">
-      {/* angled spine / page-edge stack */}
       <path d="M26 14l26 6v26l-26 6-8-5V19l8-5Z" />
       <path d="M52 20l8-4v26l-8 4" />
       <path d="M26 14l8 5 18-3" strokeWidth="1.6" />
       <path d="M34 19v29" />
-      {/* page edge lines */}
       <path d="M22 22l9 2M22 28l9 2M22 34l9 2M22 40l9 2" strokeWidth="1.4" />
       <path d="M40 24l8-2M40 30l8-2M40 36l8-2" strokeWidth="1.4" />
     </svg>
@@ -80,24 +83,9 @@ function GuideSide() {
 }
 
 const PHOTO_SLOTS = [
-  {
-    key: "front",
-    label: "Front Cover",
-    caption: "Place flat in center, good light",
-    Guide: GuideFront,
-  },
-  {
-    key: "back",
-    label: "Back Cover & MRP",
-    caption: "Show back cover & MRP clearly",
-    Guide: GuideBack,
-  },
-  {
-    key: "side",
-    label: "Side / Page Edges",
-    caption: "Show page thickness & clean edges",
-    Guide: GuideSide,
-  },
+  { key: "front", label: "Front Cover", caption: "Place flat in center, good light", Guide: GuideFront },
+  { key: "back", label: "Back Cover & MRP", caption: "Show back cover & MRP clearly", Guide: GuideBack },
+  { key: "side", label: "Side / Page Edges", caption: "Show page thickness & clean edges", Guide: GuideSide },
 ];
 
 function StatusBadge({ status }) {
@@ -154,7 +142,7 @@ function ListingRow({ req, onOpen }) {
       <span className="listing-main">
         <span className="listing-row-title">{req.title}</span>
         <span className="listing-row-meta">
-          {req.author} · {req.condition_grade} · {req.language}
+          {req.author} · {req.condition_grade} · {req.payout_mode === "wallet" ? "Wallet Buyback" : "Cash/UPI"}
         </span>
       </span>
       <span className="listing-right">
@@ -169,8 +157,9 @@ const STATUS_HINT = {
   "Pending Review": "Our team is checking your photos and MRP — usually within 24 hours.",
   "On Hold - Action Needed": "We need a small clarification from you before this can be approved.",
   "Counter-Offer Received": "Our team proposed a different payout — accept or decline below.",
-  "Approved - Ready for Pickup": "Pickup confirmed — keep the book ready at your address.",
-  "Picked Up & Credited": "This copy is picked up and your wallet has been credited.",
+  "Approved - Ready for Pickup": "Listed live on ReShift! We will contact you for pickup as soon as an order arrives.",
+  "Approved - Wallet Credited": "Wallet credited! Use it on your next order and keep this book ready for pickup.",
+  "Picked Up & Credited": "Pickup completed and payout settled.",
   "Rejected": "This submission was declined — see the reason below.",
 };
 
@@ -189,12 +178,18 @@ function ListingModal({ req, onClose, onRefresh }) {
       pushToast(error.message, "error");
       return;
     }
-    pushToast(accept ? "Offer accepted — pickup scheduled" : "Offer declined", "success");
+    pushToast(accept ? "Offer accepted — listing approved" : "Offer declined", "success");
     onRefresh();
     onClose();
   };
 
-  const photos = [req.photo_front, req.photo_back, req.photo_side].filter(Boolean);
+  const photos = [
+    { label: "Front Cover", src: req.photo_front },
+    { label: "Back Cover", src: req.photo_back },
+    { label: "Side / Edges", src: req.photo_side },
+  ].filter((p) => p.src);
+
+  const isWallet = req.payout_mode === "wallet" || req.is_buyback;
 
   return (
     <div
@@ -217,6 +212,7 @@ function ListingModal({ req, onClose, onRefresh }) {
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 12 }}>
             <StatusBadge status={req.status} />
+            {isWallet && <span className="chip emerald" style={{ fontSize: 11 }}>ReShift Buyback</span>}
           </div>
           <p className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>
             {STATUS_HINT[req.status] || ""}
@@ -224,9 +220,10 @@ function ListingModal({ req, onClose, onRefresh }) {
 
           {photos.length > 0 && (
             <div className="photo-strip" style={{ marginTop: 6 }}>
-              {photos.map((src, i) => (
-                <a key={i} href={src} target="_blank" rel="noopener noreferrer" className="photo-thumb">
-                  <img src={src} alt={`Inspection photo ${i + 1}`} loading="lazy" />
+              {photos.map((p, i) => (
+                <a key={i} href={p.src} target="_blank" rel="noopener noreferrer" className="photo-thumb">
+                  <img src={p.src} alt={p.label} loading="lazy" />
+                  <span className="photo-tag">{p.label}</span>
                 </a>
               ))}
             </div>
@@ -242,12 +239,8 @@ function ListingModal({ req, onClose, onRefresh }) {
               <span>{req.condition_grade}</span>
             </div>
             <div className="cart-line">
-              <span>Submitted</span>
-              <span>
-                {new Date(req.created_at).toLocaleDateString("en-IN", {
-                  day: "numeric", month: "short", year: "numeric",
-                })}
-              </span>
+              <span>Payout Method</span>
+              <span>{isWallet ? "ReShift Wallet Credit" : "Hand-to-Hand Cash / UPI"}</span>
             </div>
             <div className="cart-line grand">
               <span>Your Payout</span>
@@ -280,11 +273,22 @@ function ListingModal({ req, onClose, onRefresh }) {
             </div>
           )}
 
+          {req.status === "Approved - Wallet Credited" && (
+            <div className="offer-box approved mt-8">
+              <div style={{ fontSize: 12.5 }}>
+                <strong>{inr(req.payout)}</strong> has been credited to your <strong>ReShift Wallet</strong>! Keep the book ready for pickup.
+              </div>
+            </div>
+          )}
+
           {req.status === "Approved - Ready for Pickup" && (
             <div className="offer-box approved mt-8">
               <div style={{ fontSize: 12.5 }}>
-                Pickup confirmed at <strong>{inr(req.payout)}</strong>. The amount lands in your
-                wallet as soon as our team picks up the book.
+                {isWallet ? (
+                  <>Approved at <strong>{inr(req.payout)}</strong>. This credit lands in your <strong>ReShift Wallet</strong> upon pickup.</>
+                ) : (
+                  <>Approved at <strong>{inr(req.payout)}</strong>. You will receive <strong>{inr(req.payout)} via Cash / UPI hand-to-hand</strong> when our team picks up the book.</>
+                )}
               </div>
             </div>
           )}
@@ -292,7 +296,11 @@ function ListingModal({ req, onClose, onRefresh }) {
           {req.status === "Picked Up & Credited" && req.payout && (
             <div className="offer-box credited mt-8">
               <CheckIcon size={15} />
-              <span>{inr(req.payout)} credited to your wallet — “Resale credit for {req.title}”.</span>
+              <span>
+                {isWallet
+                  ? `${inr(req.payout)} credited to your ReShift Wallet for "${req.title}".`
+                  : `${inr(req.payout)} paid via Cash / UPI at pickup for "${req.title}".`}
+              </span>
             </div>
           )}
         </div>
@@ -314,10 +322,10 @@ export default function SellFlow({ demoRequests = null }) {
     mrp_not_printed: false,
     notes: "",
   });
-  const [autoCats, setAutoCats] = useState([]); // silently detected tags
+  const [buybackMeta, setBuybackMeta] = useState(null);
+  const [autoCats, setAutoCats] = useState([]);
   const [manualEntry, setManualEntry] = useState(false);
 
-  // live title autocomplete — Open Library first, Google Books fallback
   const [suggestions, setSuggestions] = useState([]);
   const [searching, setSearching] = useState(false);
   const [showSuggest, setShowSuggest] = useState(false);
@@ -327,7 +335,7 @@ export default function SellFlow({ demoRequests = null }) {
   const justPickedRef = useRef(false);
 
   const [photos, setPhotos] = useState({ front: null, back: null, side: null });
-  const [tab, setTab] = useState("sell"); // "sell" | "listings"
+  const [tab, setTab] = useState("sell");
   const [detailReq, setDetailReq] = useState(null);
   const [useSavedAddr, setUseSavedAddr] = useState(true);
   const [saveDefaultAddr, setSaveDefaultAddr] = useState(false);
@@ -339,21 +347,29 @@ export default function SellFlow({ demoRequests = null }) {
   const [done, setDone] = useState(false);
   const [requests, setRequests] = useState(null);
 
-  // resell loop prefill (?title=…&author=…&language=…&mrp=…)
   useEffect(() => {
     const t = params.get("title");
     if (!t) return;
+    const isBb = params.get("buyback") === "1";
+    const prevCond = params.get("prev_cond") || "Good";
     setForm((f) => ({
       ...f,
       title: t,
       author: params.get("author") || "",
       language: LANGUAGES.includes(params.get("language")) ? params.get("language") : "English",
       printed_mrp: params.get("mrp") || "",
+      condition_grade: isBb ? prevCond : "Mint",
     }));
+    if (isBb) {
+      setBuybackMeta({
+        book_code: params.get("book_code") || "",
+        prev_cond: prevCond,
+        selling_price: Number(params.get("credit") || 0) / 0.17,
+      });
+    }
     setManualEntry(true);
   }, [params]);
 
-  // load saved address + listings
   useEffect(() => {
     if (!session) return;
     supabase
@@ -365,7 +381,6 @@ export default function SellFlow({ demoRequests = null }) {
         const a = data?.[0] || null;
         setAddress(a);
         setUseSavedAddr(true);
-        // First-time sellers: saving their pickup address is pre-ticked.
         setSaveDefaultAddr(!a);
       });
 
@@ -380,7 +395,6 @@ export default function SellFlow({ demoRequests = null }) {
       .then(({ data }) => setRequests(data || []));
   }, [session, demoRequests]);
 
-  // live title search
   useEffect(() => {
     const q = form.title.trim();
     if (justPickedRef.current) {
@@ -399,19 +413,17 @@ export default function SellFlow({ demoRequests = null }) {
     const reqId = ++searchReqRef.current;
     debounceRef.current = setTimeout(async () => {
       const settle = (list) => {
-        if (searchReqRef.current !== reqId) return; // stale response — ignore
+        if (searchReqRef.current !== reqId) return;
         setSuggestions(list);
         setSearching(false);
       };
       try {
-        // 1) Open Library (free, generous limits) — hard 3 s timeout
         let list = [];
         try {
           list = await searchOpenLibrary(q);
         } catch {
-          list = []; // rate-limited / offline / timeout — fall through
+          list = [];
         }
-        // 2) Google Books fallback when OL came back thin or failed
         if (list.length < 2) {
           const code = GOOGLE_LANG_CODE[form.language] || "en";
           let g = [];
@@ -422,27 +434,25 @@ export default function SellFlow({ demoRequests = null }) {
           }
           if (g.length < 2) {
             try {
-              g = await searchGoogleBooks(q, ""); // unfiltered fallback
+              g = await searchGoogleBooks(q, "");
             } catch {
               g = [];
             }
           }
-          // merge, dropping Google duplicates of OL titles
           const seen = new Set(list.map((i) => `${i.title}|${i.author}`.toLowerCase()));
           list = [...list, ...g.filter((i) => !seen.has(`${i.title}|${i.author}`.toLowerCase()))];
         }
         settle(list.slice(0, 6));
       } catch {
-        settle([]); // both sources failed — user submits manually
+        settle([]);
       }
     }, 350);
     return () => {
       clearTimeout(debounceRef.current);
-      searchReqRef.current++; // invalidate in-flight request on keystroke
+      searchReqRef.current++;
     };
   }, [form.title, form.language, manualEntry]);
 
-  // close suggestions on outside tap
   useEffect(() => {
     const onDoc = (e) => {
       if (titleWrapRef.current && !titleWrapRef.current.contains(e.target)) {
@@ -453,7 +463,6 @@ export default function SellFlow({ demoRequests = null }) {
     return () => document.removeEventListener("mousedown", onDoc);
   }, []);
 
-  // fetch with hard timeout so a hanging API can never stall the form
   const fetchJsonLimited = async (url, ms) => {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), ms);
@@ -466,7 +475,6 @@ export default function SellFlow({ demoRequests = null }) {
     }
   };
 
-  // Free Open Library search — primary source (no auth, high rate limits)
   const searchOpenLibrary = async (q) => {
     const fields = "key,title,author_name,cover_i,cover_edition_key,subject";
     const json = await fetchJsonLimited(
@@ -485,11 +493,10 @@ export default function SellFlow({ demoRequests = null }) {
             ? `https://covers.openlibrary.org/b/olid/${d.cover_edition_key}-M.jpg`
             : "",
         cats: (d.subject || []).slice(0, 10),
-        mrp: null, // OL has no INR list price
+        mrp: null,
       }));
   };
 
-  // Google Books — fallback source (also time-boxed)
   const searchGoogleBooks = async (q, extra) => {
     const json = await fetchJsonLimited(
       `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}${extra}&maxResults=6`,
@@ -533,8 +540,18 @@ export default function SellFlow({ demoRequests = null }) {
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const setAddr = (k) => (e) => setAddrForm((a) => ({ ...a, [k]: e.target.value }));
 
-  const payout = form.mrp_not_printed ? null : calcPayout(form.printed_mrp, form.condition_grade);
-  const tier = SELL_TIERS.find((t) => t.id === form.condition_grade);
+  const effectiveCond =
+    buybackMeta?.prev_cond && COND_RANK[form.condition_grade] > COND_RANK[buybackMeta.prev_cond]
+      ? buybackMeta.prev_cond
+      : form.condition_grade;
+
+  const payout = buybackMeta
+    ? calcBuybackCredit(Number(params.get("credit") || 0) / 0.17 || Number(form.printed_mrp) * 0.55, effectiveCond)
+    : form.mrp_not_printed
+      ? null
+      : calcPayout(form.printed_mrp, effectiveCond);
+
+  const tier = SELL_TIERS.find((t) => t.id === effectiveCond) || SELL_TIERS[0];
 
   const pickPhoto = (key) => (e) => {
     const file = e.target.files?.[0];
@@ -573,15 +590,73 @@ export default function SellFlow({ demoRequests = null }) {
     return data.publicUrl;
   };
 
+  const detectBuybackFromOrders = async (titleTrimmed) => {
+    if (buybackMeta) {
+      return {
+        isBuyback: true,
+        prevCode: buybackMeta.book_code || null,
+        prevCond: buybackMeta.prev_cond || null,
+        sellingPrice: Number(params.get("credit") || 0) / 0.17,
+      };
+    }
+    const cleanTitle = titleTrimmed.toLowerCase();
+    const { data: userOrders } = await supabase
+      .from("orders")
+      .select("items, status")
+      .eq("user_id", session.user.id)
+      .eq("status", "Delivered");
+
+    for (const ord of userOrders || []) {
+      const match = (ord.items || []).find(
+        (it) => (it.title || "").trim().toLowerCase() === cleanTitle
+      );
+      if (match) {
+        return {
+          isBuyback: true,
+          prevCode: match.book_code || null,
+          prevCond: match.condition_grade || "Good",
+          sellingPrice: Number(match.selling_price || 0),
+        };
+      }
+    }
+
+    const mob = (profile?.mobile || "").replace(/\D/g, "").slice(-10);
+    if (mob.length === 10) {
+      const { data: mobProfiles } = await supabase
+        .from("profiles")
+        .select("id")
+        .ilike("mobile", `%${mob}`);
+      const ids = (mobProfiles || []).map((p) => p.id);
+      if (ids.length > 0) {
+        const { data: mobOrders } = await supabase
+          .from("orders")
+          .select("items, status")
+          .in("user_id", ids)
+          .eq("status", "Delivered");
+        for (const ord of mobOrders || []) {
+          const match = (ord.items || []).find(
+            (it) => (it.title || "").trim().toLowerCase() === cleanTitle
+          );
+          if (match) {
+            return {
+              isBuyback: true,
+              prevCode: match.book_code || null,
+              prevCond: match.condition_grade || "Good",
+              sellingPrice: Number(match.selling_price || 0),
+            };
+          }
+        }
+      }
+    }
+
+    return { isBuyback: false, prevCode: null, prevCond: null, sellingPrice: 0 };
+  };
+
   const submit = async (e) => {
     e.preventDefault();
     if (!validate() || busy) return;
     setBusy(true);
     try {
-      // Pickup address: reuse the saved one, or use the entered one for this
-      // request — the entered address is only written to `addresses` when the
-      // user explicitly opts in via the save-as-default checkbox.
-      let addrId = address?.id || null;
       if (!address || !useSavedAddr) {
         if (saveDefaultAddr) {
           const { data: newAddr, error: addrErr } = await supabase
@@ -597,11 +672,23 @@ export default function SellFlow({ demoRequests = null }) {
             .select("id")
             .single();
           if (addrErr) throw addrErr;
-          addrId = newAddr.id;
           setAddress(newAddr);
           setUseSavedAddr(true);
         }
       }
+
+      const bb = await detectBuybackFromOrders(form.title.trim());
+
+      const finalCond =
+        bb.isBuyback && bb.prevCond && COND_RANK[form.condition_grade] > COND_RANK[bb.prevCond]
+          ? bb.prevCond
+          : form.condition_grade;
+
+      const finalPayout = bb.isBuyback
+        ? calcBuybackCredit(bb.sellingPrice || Number(form.printed_mrp) * 0.55, finalCond)
+        : form.mrp_not_printed
+          ? null
+          : calcPayout(form.printed_mrp, finalCond);
 
       const [frontUrl, backUrl, sideUrl] = await Promise.all([
         uploadPhoto(photos.front, "front"),
@@ -618,15 +705,19 @@ export default function SellFlow({ demoRequests = null }) {
         category: cats[0],
         categories: cats,
         language: form.language,
-        condition_grade: form.condition_grade,
+        condition_grade: finalCond,
         printed_mrp: form.mrp_not_printed ? null : Number(form.printed_mrp),
         mrp_not_printed: form.mrp_not_printed,
-        payout: form.mrp_not_printed ? null : payout,
+        payout: finalPayout,
         notes: form.notes.trim() || null,
         photo_front: frontUrl,
         photo_back: backUrl,
         photo_side: sideUrl,
         status: "Pending Review",
+        is_buyback: bb.isBuyback,
+        previous_book_code: bb.prevCode,
+        previous_condition: bb.prevCond,
+        payout_mode: bb.isBuyback ? "wallet" : "cash",
       });
       if (error) throw error;
 
@@ -635,6 +726,7 @@ export default function SellFlow({ demoRequests = null }) {
         title: "", author: "", language: form.language, condition_grade: "Mint",
         printed_mrp: "", mrp_not_printed: false, notes: "",
       });
+      setBuybackMeta(null);
       setAutoCats([]);
       setManualEntry(false);
       setPhotos({ front: null, back: null, side: null });
@@ -646,8 +738,6 @@ export default function SellFlow({ demoRequests = null }) {
           .select("*")
           .order("created_at", { ascending: false });
         setRequests(data || []);
-      } else {
-        setRequests((r) => r);
       }
     } catch (err) {
       pushToast(err.message || "Submission failed", "error");
@@ -685,7 +775,6 @@ export default function SellFlow({ demoRequests = null }) {
         </div>
       )}
 
-      {/* sub-tabs: Sell a Book / My Listings */}
       <div className="sell-tabs" role="tablist" aria-label="Sell sections">
         <button
           role="tab"
@@ -710,7 +799,14 @@ export default function SellFlow({ demoRequests = null }) {
       <form className="panel" onSubmit={submit} noValidate>
         <h3 className="panel-title"><SellIcon size={16} /> Book Details</h3>
 
-        {/* STEP 1 — language-first */}
+        {buybackMeta && (
+          <div className="notice mb-14" style={{ background: "var(--emerald-soft)", borderColor: "var(--emerald)" }}>
+            <span>
+              <strong>ReShift Buyback ({buybackMeta.book_code}):</strong> Returning a book bought from ReShift earns instant <strong>ReShift Wallet Credit</strong> (15%–20% based on condition) for your next order.
+            </span>
+          </div>
+        )}
+
         <div className="field">
           <label>Book Language</label>
           <div className="lang-cards">
@@ -730,7 +826,6 @@ export default function SellFlow({ demoRequests = null }) {
           </div>
         </div>
 
-        {/* STEP 2 — smart title autocomplete (auto-fills author + auto-category) */}
         <div className="field" ref={titleWrapRef} style={{ position: "relative" }}>
           <label htmlFor="sf-title">Book Title</label>
           <input
@@ -765,20 +860,12 @@ export default function SellFlow({ demoRequests = null }) {
             </div>
           )}
           {!manualEntry && form.title.trim().length >= 3 && (
-            <button
-              type="button"
-              className="manual-link"
-              onClick={() => setManualEntry(true)}
-            >
+            <button type="button" className="manual-link" onClick={() => setManualEntry(true)}>
               Book not listed? Enter title &amp; author manually
             </button>
           )}
           {manualEntry && (
-            <button
-              type="button"
-              className="manual-link"
-              onClick={() => setManualEntry(false)}
-            >
+            <button type="button" className="manual-link" onClick={() => setManualEntry(false)}>
               Search book titles again
             </button>
           )}
@@ -792,7 +879,6 @@ export default function SellFlow({ demoRequests = null }) {
           {errors.author && <div className="err-msg">{errors.author}</div>}
         </div>
 
-        {/* silent auto-category confirmation strip */}
         {autoCats.length > 0 && (
           <div className="autocat-strip fade-in">
             <CheckIcon size={14} />
@@ -803,23 +889,30 @@ export default function SellFlow({ demoRequests = null }) {
           </div>
         )}
 
-        {/* STEP 3 — plain-English condition cards */}
         <div className="field">
-          <label>Book Condition</label>
+          <label>Book Condition {buybackMeta?.prev_cond ? `(Max allowed: ${buybackMeta.prev_cond})` : ""}</label>
           <div className="tier-cards cond-cards">
             {SELL_TIERS.map((t) => {
-              const pay = form.mrp_not_printed ? null : calcPayout(form.printed_mrp, t.id);
+              const locked = buybackMeta?.prev_cond && COND_RANK[t.id] > COND_RANK[buybackMeta.prev_cond];
+              const pay = buybackMeta
+                ? calcBuybackCredit(Number(params.get("credit") || 0) / 0.17 || Number(form.printed_mrp) * 0.55, t.id)
+                : form.mrp_not_printed
+                  ? null
+                  : calcPayout(form.printed_mrp, t.id);
+              const pctLabel = buybackMeta ? (t.id === "Mint" ? "20%" : t.id === "Good" ? "17%" : "15%") : `${t.pct}%`;
               return (
                 <button
                   type="button"
                   key={t.id}
-                  className={`tier-card cond-card ${form.condition_grade === t.id ? "active" : ""}`}
+                  disabled={locked}
+                  style={locked ? { opacity: 0.45, cursor: "not-allowed" } : undefined}
+                  className={`tier-card cond-card ${effectiveCond === t.id ? "active" : ""}`}
                   onClick={() => setForm((f) => ({ ...f, condition_grade: t.id }))}
                 >
                   <div className="tier-name">{t.label}</div>
-                  <div className="tier-desc">{t.desc}</div>
+                  <div className="tier-desc">{locked ? `Bought as ${buybackMeta.prev_cond}` : t.desc}</div>
                   <div className="tier-pay">
-                    {form.mrp_not_printed ? `${t.pct}% of MRP` : pay > 0 ? `You get ${inr(pay)}` : `${t.pct}% of MRP`}
+                    {pay > 0 ? `You get ${inr(pay)}` : `${pctLabel} ${buybackMeta ? "Wallet Credit" : "of MRP"}`}
                   </div>
                 </button>
               );
@@ -827,7 +920,6 @@ export default function SellFlow({ demoRequests = null }) {
           </div>
         </div>
 
-        {/* MRP + missing MRP support */}
         <div className="field">
           <label htmlFor="sf-mrp">Printed MRP (₹)</label>
           <input
@@ -857,24 +949,23 @@ export default function SellFlow({ demoRequests = null }) {
           )}
         </div>
 
-        {/* Instant payout calculator */}
         <div className="calc-box">
           <div className="calc-label">
-            Instant Payout Estimate · {tier.label} ({tier.pct}% of MRP)
-            {form.mrp_not_printed && " · finalised after review"}
+            Instant Payout Estimate · {tier.label}
+            {form.mrp_not_printed && !buybackMeta && " · finalised after review"}
           </div>
           <div className="calc-amount">
-            {form.mrp_not_printed ? "Offer in 24 hrs" : payout ? inr(payout) : "₹—"}
+            {form.mrp_not_printed && !buybackMeta ? "Offer in 24 hrs" : payout ? inr(payout) : "₹—"}
           </div>
-          {!form.mrp_not_printed && payout > 0 && (
+          {payout > 0 && (
             <div className="calc-sub">
-              {inr(payout)} paid to your ReShift wallet on pickup · you keep {tier.pct}%
-              of MRP
+              {buybackMeta
+                ? `${inr(payout)} credited to your ReShift Wallet on pickup`
+                : `${inr(payout)} paid via Cash / UPI hand-to-hand at pickup`}
             </div>
           )}
         </div>
 
-        {/* STEP 4 — 3 photos with visual shooting guides */}
         <div className="field">
           <label>Inspection Photos (all 3 required)</label>
           <div className="notice" style={{ marginBottom: 10 }}>
@@ -897,7 +988,6 @@ export default function SellFlow({ demoRequests = null }) {
           {errors.photos && <div className="err-msg">{errors.photos}</div>}
         </div>
 
-        {/* single condition confirmation */}
         <div className="field">
           <label>Condition Declaration</label>
           <label className="check-row confirm-row">
@@ -917,7 +1007,6 @@ export default function SellFlow({ demoRequests = null }) {
             placeholder="e.g. Light crease on the spine, first page has a name written…" />
         </div>
 
-        {/* pickup address */}
         <div className="field">
           <label>Pickup Address</label>
           {address ? (
@@ -1041,12 +1130,13 @@ export default function SellFlow({ demoRequests = null }) {
           {busy ? "Submitting…" : "Submit for Review"}
         </button>
         <p className="center muted" style={{ fontSize: 11.5, margin: "8px 0 0" }}>
-          Payout lands in your ReShift wallet the moment the book is picked up.
+          {buybackMeta
+            ? "Wallet credit is added upon book pickup."
+            : "Hand-to-hand Cash / UPI payout upon pickup."}
         </p>
       </form>
       )}
 
-      {/* My Listings tab — compact rows + detail modal */}
       {tab === "listings" && (
         <div className="panel fade-in">
           <h3 className="panel-title"><CameraIcon size={16} /> My Listings</h3>
