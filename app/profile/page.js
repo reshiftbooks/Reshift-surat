@@ -6,9 +6,18 @@ import { supabase } from "@/lib/supabase";
 import { SURAT_AREAS, inr, round5, CANCEL_WINDOW_MS, DELIVERY_NOTE } from "@/lib/constants";
 import { useApp } from "@/lib/AppContext";
 import { PanelSkeleton } from "@/components/Skeletons";
-import { ProfileIcon, PinIcon, EditIcon, PlusIcon, LogoutIcon, CloseIcon, HeartIcon, SellIcon, CartIcon } from "@/components/Icons";
-import BookCard from "@/components/BookCard";
-import BookSheet from "@/components/BookSheet";
+import {
+  ProfileIcon,
+  PinIcon,
+  EditIcon,
+  PlusIcon,
+  LogoutIcon,
+  CloseIcon,
+  SellIcon,
+  CartIcon,
+  DownloadIcon,
+  CheckIcon,
+} from "@/components/Icons";
 
 const EMPTY_ADDR = { house: "", apartment: "", street: "", area: "Varachha", pincode: "" };
 const PINCODE_RE = /^[1-9][0-9]{5}$/;
@@ -21,14 +30,21 @@ export function calcBuybackCredit(sellingPrice, condition = "Good") {
 }
 
 export default function ProfilePage() {
-  const { session, profile, requireAuth, pushToast, fetchProfile, signOut, wishlist } = useApp();
+  const { session, profile, requireAuth, pushToast, fetchProfile, signOut } = useApp();
   const router = useRouter();
   const [addresses, setAddresses] = useState(null);
   const [editing, setEditing] = useState(null);
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
-  const [savedOpen, setSelected] = useState(null);
   const [orders, setOrders] = useState(null);
+  const [isInstalled, setIsInstalled] = useState(false);
+
+  useEffect(() => {
+    const standalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      window.navigator.standalone === true;
+    setIsInstalled(standalone);
+  }, []);
 
   useEffect(() => {
     if (!session) return;
@@ -44,6 +60,24 @@ export default function ProfilePage() {
       .order("created_at", { ascending: false })
       .then(({ data }) => setOrders(data || []));
   }, [session]);
+
+  const handleInstallApp = async () => {
+    const promptEvent = window.__reshiftInstallPrompt;
+    if (promptEvent) {
+      promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
+      if (choice.outcome === "accepted") {
+        setIsInstalled(true);
+        localStorage.setItem("reshift_install_never", "1");
+        pushToast("ReShift App installed on your home screen!", "success");
+      }
+      window.__reshiftInstallPrompt = null;
+    } else {
+      alert(
+        "To install ReShift App:\n\n1. Tap your browser menu (⋮ on Android/Chrome or Share icon on iPhone)\n2. Select \"Add to Home Screen\" or \"Install App\"\n\nIt takes 2 seconds and works like a native app!"
+      );
+    }
+  };
 
   const resellBook = (item) => {
     const credit = calcBuybackCredit(item.selling_price, item.condition_grade || "Good");
@@ -183,6 +217,54 @@ export default function ProfilePage() {
               </span>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Trustworthy ReShift App Card */}
+      <div
+        className="panel fade-in"
+        style={{
+          background: "var(--emerald-soft)",
+          borderColor: "var(--emerald-line)",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 12, justifyContent: "space-between", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flex: 1, minWidth: 200 }}>
+            <div
+              style={{
+                width: 42,
+                height: 42,
+                borderRadius: 12,
+                background: "var(--emerald)",
+                color: "#fff",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexShrink: 0,
+              }}
+            >
+              <DownloadIcon size={20} />
+            </div>
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <strong style={{ fontSize: 14.5 }}>ReShift App</strong>
+                <span className="chip emerald" style={{ fontSize: 10.5 }}>Official · Safe &amp; Lite</span>
+              </div>
+              <div className="meta-line" style={{ marginTop: 3 }}>
+                1-tap home screen access · No Play Store storage needed · Instant order &amp; wallet tracking
+              </div>
+            </div>
+          </div>
+
+          {isInstalled ? (
+            <span className="sr-badge credited" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <CheckIcon size={13} /> Installed
+            </span>
+          ) : (
+            <button type="button" className="btn btn-emerald btn-sm" onClick={handleInstallApp}>
+              <DownloadIcon size={15} /> Install App
+            </button>
+          )}
         </div>
       </div>
 
@@ -364,32 +446,11 @@ export default function ProfilePage() {
       </div>
 
       <div className="panel">
-        <h3 className="panel-title"><HeartIcon size={16} /> Saved Books
-          <span className="chip" style={{ marginLeft: 4 }}>{wishlist.length}</span>
-        </h3>
-        {wishlist.length === 0 ? (
-          <div className="empty">
-            <div className="empty-icon"><HeartIcon size={24} /></div>
-            <div className="empty-title">Your wishlist is empty</div>
-            <p>Tap the heart on any book in Browse to save it for later.</p>
-          </div>
-        ) : (
-          <div className="book-grid">
-            {wishlist.map((b) => (
-              <BookCard key={b.id} book={b} onOpen={setSelected} />
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="panel">
         <h3 className="panel-title"><ProfileIcon size={16} /> Account</h3>
         <button className="btn btn-danger-ghost btn-block" onClick={signOut}>
           <LogoutIcon size={17} /> Sign Out
         </button>
       </div>
-
-      {savedOpen && <BookSheet book={savedOpen} onClose={() => setSelected(null)} />}
     </main>
   );
 }
