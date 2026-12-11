@@ -3,10 +3,12 @@
 import { useEffect, useState } from "react";
 import { CloseIcon, DownloadIcon } from "./Icons";
 
-const DISMISS_KEY = "reshift_install_dismissed";
+const COUNT_KEY = "reshift_install_shown_count";
+const NEVER_KEY = "reshift_install_never";
+const SESSION_KEY = "reshift_install_session_closed";
 
 export default function InstallBanner() {
-  const [deferred, setDeferred] = useState(null); // beforeinstallprompt event
+  const [deferred, setDeferred] = useState(null);
   const [visible, setVisible] = useState(false);
   const [isStandalone, setIsStandalone] = useState(false);
 
@@ -17,39 +19,52 @@ export default function InstallBanner() {
     setIsStandalone(standalone);
     if (standalone) return;
 
-    // Show only on mobile-ish devices, and only if not dismissed recently.
-    const dismissed = localStorage.getItem(DISMISS_KEY);
-    const isMobile = window.matchMedia("(max-width: 820px)").matches;
-    if (isMobile && !dismissed) setVisible(true);
+    const never = localStorage.getItem(NEVER_KEY) === "1";
+    const sessionClosed = sessionStorage.getItem(SESSION_KEY) === "1";
+    const shownCount = Number(localStorage.getItem(COUNT_KEY) || 0);
 
-    const onPrompt = (e) => {
-      e.preventDefault();
-      setDeferred(e);
+    const openOnce = (e = null) => {
+      if (e) {
+        e.preventDefault();
+        setDeferred(e);
+        window.__reshiftInstallPrompt = e;
+      }
+      if (never || sessionClosed || shownCount >= 2) return;
+      localStorage.setItem(COUNT_KEY, String(shownCount + 1));
       setVisible(true);
     };
-    window.addEventListener("beforeinstallprompt", onPrompt);
-    return () => window.removeEventListener("beforeinstallprompt", onPrompt);
+
+    const isMobile = window.matchMedia("(max-width: 820px)").matches;
+    if (isMobile) openOnce();
+
+    window.addEventListener("beforeinstallprompt", openOnce);
+    return () => window.removeEventListener("beforeinstallprompt", openOnce);
   }, []);
 
   if (!visible || isStandalone) return null;
 
-  const dismiss = () => {
+  const closeForNow = () => {
     setVisible(false);
-    localStorage.setItem(DISMISS_KEY, "1");
+    sessionStorage.setItem(SESSION_KEY, "1");
+  };
+
+  const dontShowAgain = () => {
+    setVisible(false);
+    localStorage.setItem(NEVER_KEY, "1");
   };
 
   const install = async () => {
-    if (deferred) {
-      deferred.prompt();
-      const choice = await deferred.userChoice;
-      if (choice.outcome === "accepted") dismiss();
+    const promptEvent = deferred || window.__reshiftInstallPrompt;
+    if (promptEvent) {
+      promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
+      if (choice.outcome === "accepted") dontShowAgain();
       setDeferred(null);
     } else {
-      // No native prompt (iOS Safari etc.) — guide the user.
       alert(
-        "To install ReShift: open your browser menu and choose \"Add to Home Screen\"."
+        "To install ReShift: tap your browser menu (⋮ or Share) and choose \"Add to Home Screen\"."
       );
-      dismiss();
+      closeForNow();
     }
   };
 
@@ -58,12 +73,29 @@ export default function InstallBanner() {
       <span className="install-ic"><DownloadIcon size={18} /></span>
       <div className="install-txt">
         <strong>Install ReShift</strong>
-        <span>Add it to your home screen — faster, works offline.</span>
+        <span>
+          Add to home screen ·{" "}
+          <button
+            type="button"
+            onClick={dontShowAgain}
+            style={{
+              background: "none",
+              border: "none",
+              padding: 0,
+              color: "inherit",
+              textDecoration: "underline",
+              cursor: "pointer",
+              fontSize: "inherit",
+            }}
+          >
+            Don&apos;t show again
+          </button>
+        </span>
       </div>
       <button className="btn btn-emerald btn-sm" onClick={install}>
         Install App
       </button>
-      <button className="install-x" onClick={dismiss} aria-label="Dismiss install prompt">
+      <button className="install-x" onClick={closeForNow} aria-label="Close for now">
         <CloseIcon size={15} />
       </button>
     </div>
