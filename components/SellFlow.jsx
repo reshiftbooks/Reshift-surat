@@ -15,10 +15,10 @@ import {
   PINCODE_RE,
 } from "@/lib/constants";
 import { useApp } from "@/lib/AppContext";
-import { CheckIcon, CameraIcon, CloseIcon, SellIcon, SearchIcon } from "./Icons";
+import { CheckIcon, CameraIcon, CloseIcon, SellIcon } from "./Icons";
 
 const CONFIRM_TEXT =
-  "I confirm this is an original readable copy with no torn/missing pages, water stains, or heavy markings.";
+  "Original readable copy — no missing pages, water damage, or heavy markings.";
 
 const EMPTY_ADDR = { house: "", apartment: "", street: "", area: "Varachha", pincode: "" };
 
@@ -33,6 +33,32 @@ const STATUS_META = {
 };
 
 const COND_RANK = { Mint: 3, Good: 2, Fair: 1 };
+
+// Instant local catalog for fast Hindi & Gujarati autocomplete
+const REGIONAL_BOOKS = [
+  { title: "Chanakya Niti", author: "Acharya Chanakya", lang: "Hindi", cats: ["Philosophy"], mrp: 199 },
+  { title: "Meditations (Hindi)", author: "Marcus Aurelius", lang: "Hindi", cats: ["Philosophy"], mrp: 250 },
+  { title: "Vedant", author: "Acharya Prashant", lang: "Hindi", cats: ["Philosophy"], mrp: 299 },
+  { title: "Rich Dad Poor Dad (Hindi)", author: "Robert T. Kiyosaki", lang: "Hindi", cats: ["Finance"], mrp: 399 },
+  { title: "Atomic Habits (Hindi)", author: "James Clear", lang: "Hindi", cats: ["Self-Help"], mrp: 499 },
+  { title: "The Psychology of Money (Hindi)", author: "Morgan Housel", lang: "Hindi", cats: ["Finance"], mrp: 399 },
+  { title: "Jeet Aapki (You Can Win)", author: "Shiv Khera", lang: "Hindi", cats: ["Self-Help"], mrp: 350 },
+  { title: "Agni Ki Udaan (Wings of Fire)", author: "A.P.J. Abdul Kalam", lang: "Hindi", cats: ["Biography"], mrp: 295 },
+  { title: "Godan", author: "Munshi Premchand", lang: "Hindi", cats: ["Fiction"], mrp: 220 },
+  { title: "Gunahon Ka Devta", author: "Dharamvir Bharati", lang: "Hindi", cats: ["Fiction"], mrp: 250 },
+  { title: "Rashmirathi", author: "Ramdhari Singh Dinkar", lang: "Hindi", cats: ["Fiction"], mrp: 199 },
+  { title: "The Secret (Rahasya)", author: "Rhonda Byrne", lang: "Hindi", cats: ["Self-Help"], mrp: 450 },
+  { title: "Satya Na Prayogo", author: "Mahatma Gandhi", lang: "Gujarati", cats: ["Biography"], mrp: 250 },
+  { title: "Saraswatichandra", author: "Govardhanram Tripathi", lang: "Gujarati", cats: ["Fiction"], mrp: 450 },
+  { title: "Manvini Bhavai", author: "Pannalal Patel", lang: "Gujarati", cats: ["Fiction"], mrp: 280 },
+  { title: "Rich Dad Poor Dad (Gujarati)", author: "Robert T. Kiyosaki", lang: "Gujarati", cats: ["Finance"], mrp: 399 },
+  { title: "Atomic Habits (Gujarati)", author: "James Clear", lang: "Gujarati", cats: ["Self-Help"], mrp: 499 },
+  { title: "The Psychology of Money (Gujarati)", author: "Morgan Housel", lang: "Gujarati", cats: ["Finance"], mrp: 399 },
+  { title: "Agni Pankh (Wings of Fire)", author: "A.P.J. Abdul Kalam", lang: "Gujarati", cats: ["Biography"], mrp: 295 },
+  { title: "Chanakya Niti (Gujarati)", author: "Acharya Chanakya", lang: "Gujarati", cats: ["Philosophy"], mrp: 199 },
+  { title: "Shrimad Bhagavad Gita", author: "Ved Vyasa", lang: "Gujarati", cats: ["Philosophy"], mrp: 250 },
+  { title: "Zero to One (Gujarati)", author: "Peter Thiel", lang: "Gujarati", cats: ["Business"], mrp: 399 },
+];
 
 function calcBuybackCredit(sellingPrice, condition = "Good") {
   const sp = Number(sellingPrice || 0);
@@ -52,7 +78,6 @@ function GuideFront() {
       <line x1="30" y1="12" x2="30" y2="46" />
       <line x1="35" y1="22" x2="50" y2="22" />
       <line x1="35" y1="28" x2="47" y2="28" />
-      <path d="M14 6l2.5 2.5M62 8l-2.5 2.5" strokeWidth="1.6" />
     </svg>
   );
 }
@@ -77,15 +102,14 @@ function GuideSide() {
       <path d="M26 14l8 5 18-3" strokeWidth="1.6" />
       <path d="M34 19v29" />
       <path d="M22 22l9 2M22 28l9 2M22 34l9 2M22 40l9 2" strokeWidth="1.4" />
-      <path d="M40 24l8-2M40 30l8-2M40 36l8-2" strokeWidth="1.4" />
     </svg>
   );
 }
 
 const PHOTO_SLOTS = [
-  { key: "front", label: "Front Cover", caption: "Place flat in center, good light", Guide: GuideFront },
-  { key: "back", label: "Back Cover & MRP", caption: "Show back cover & MRP clearly", Guide: GuideBack },
-  { key: "side", label: "Side / Page Edges", caption: "Show page thickness & clean edges", Guide: GuideSide },
+  { key: "front", label: "Front Cover", caption: "Flat, good light", Guide: GuideFront },
+  { key: "back", label: "Back & MRP", caption: "Show MRP clearly", Guide: GuideBack },
+  { key: "side", label: "Page Edges", caption: "Show thickness", Guide: GuideSide },
 ];
 
 function StatusBadge({ status }) {
@@ -108,7 +132,7 @@ function LiveCameraModal({ title, onCapture, onClose }) {
     }
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setCamErr("Live camera is not supported in this browser. Please use the Gallery button.");
+      setCamErr("Camera not supported here — use Gallery.");
       return;
     }
 
@@ -126,7 +150,7 @@ function LiveCameraModal({ title, onCapture, onClose }) {
       })
       .catch(() => {
         if (active) {
-          setCamErr("Camera access was blocked or no camera was detected. Please allow camera permission in browser settings or use Gallery.");
+          setCamErr("Allow camera permission or use Gallery.");
         }
       });
 
@@ -159,7 +183,7 @@ function LiveCameraModal({ title, onCapture, onClose }) {
     <div className="overlay open" onClick={onClose} style={{ zIndex: 9999 }} role="dialog" aria-modal="true">
       <div className="sheet" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460, padding: 18 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-          <strong style={{ fontSize: 15.5 }}>Capture: {title}</strong>
+          <strong style={{ fontSize: 15.5 }}>{title}</strong>
           <button type="button" className="sheet-close" style={{ position: "static" }} onClick={onClose} aria-label="Close camera">
             <CloseIcon size={16} />
           </button>
@@ -184,10 +208,10 @@ function LiveCameraModal({ title, onCapture, onClose }) {
                 className="btn btn-ghost btn-sm"
                 onClick={() => setFacing((f) => (f === "environment" ? "user" : "environment"))}
               >
-                Flip Camera
+                Flip
               </button>
               <button type="button" className="btn btn-emerald" style={{ flex: 1 }} onClick={snap}>
-                <CameraIcon size={16} /> Click Photo
+                <CameraIcon size={16} /> Capture
               </button>
             </div>
           </>
@@ -203,18 +227,18 @@ function PhotoSlot({ label, caption, Guide, file, onPick, onClear }) {
 
   return (
     <div className="guide-upload-wrap">
-      <div className="upload-zone mini-upload guide-upload" aria-label={`${label} — take photo or upload`}>
+      <div className="upload-zone mini-upload guide-upload" aria-label={label}>
         <input ref={galRef} type="file" accept="image/*" onChange={onPick} style={{ display: "none" }} />
 
         {file ? (
           <>
             <img
               src={URL.createObjectURL(file)}
-              alt={`${label} preview`}
+              alt={label}
               onClick={() => galRef.current?.click()}
               style={{ cursor: "pointer" }}
             />
-            <div style={{ fontSize: 11 }}><strong>{label}</strong> — tap button below to change</div>
+            <div style={{ fontSize: 11 }}><strong>{label}</strong></div>
           </>
         ) : (
           <div
@@ -235,7 +259,7 @@ function PhotoSlot({ label, caption, Guide, file, onPick, onClear }) {
               e.stopPropagation();
               onClear();
             }}
-            aria-label={`Remove ${label} photo`}
+            aria-label={`Remove ${label}`}
           >
             <CloseIcon size={13} />
           </button>
@@ -282,7 +306,7 @@ function ListingRow({ req, onOpen }) {
       type="button"
       className="listing-row"
       onClick={() => onOpen(req)}
-      aria-label={`View listing details for ${req.title}`}
+      aria-label={`View ${req.title}`}
     >
       {thumb ? (
         <img src={thumb} alt="" className="listing-thumb" loading="lazy" />
@@ -294,7 +318,7 @@ function ListingRow({ req, onOpen }) {
       <span className="listing-main">
         <span className="listing-row-title">{req.title}</span>
         <span className="listing-row-meta">
-          {req.author} · {req.condition_grade} · {req.payout_mode === "wallet" ? "Wallet Buyback" : "Cash/UPI"}
+          {req.author} · {req.condition_grade} · {req.payout_mode === "wallet" ? "Wallet" : "Cash/UPI"}
         </span>
       </span>
       <span className="listing-right">
@@ -306,13 +330,13 @@ function ListingRow({ req, onOpen }) {
 }
 
 const STATUS_HINT = {
-  "Pending Review": "Our team is checking your photos and MRP — usually within 24 hours.",
-  "On Hold - Action Needed": "We need a small clarification from you before this can be approved.",
-  "Counter-Offer Received": "Our team proposed a different payout — accept or decline below.",
-  "Approved - Ready for Pickup": "Listed live on ReShift! We will contact you for pickup as soon as an order arrives.",
-  "Approved - Wallet Credited": "Wallet credited! Use it on your next order and keep this book ready for pickup.",
-  "Picked Up & Credited": "Pickup completed and payout settled.",
-  "Rejected": "This submission was declined — see the reason below.",
+  "Pending Review": "Under review — response within 24 hrs.",
+  "On Hold - Action Needed": "Clarification needed from you.",
+  "Counter-Offer Received": "New offer proposed — accept or decline below.",
+  "Approved - Ready for Pickup": "Approved! Pickup scheduled soon.",
+  "Approved - Wallet Credited": "Credited to your ReShift Wallet.",
+  "Picked Up & Credited": "Completed and settled.",
+  "Rejected": "Declined — see reason below.",
 };
 
 function ListingModal({ req, onClose, onRefresh }) {
@@ -330,15 +354,15 @@ function ListingModal({ req, onClose, onRefresh }) {
       pushToast(error.message, "error");
       return;
     }
-    pushToast(accept ? "Offer accepted — listing approved" : "Offer declined", "success");
+    pushToast(accept ? "Offer accepted" : "Offer declined", "success");
     onRefresh();
     onClose();
   };
 
   const photos = [
-    { label: "Front Cover", src: req.photo_front },
-    { label: "Back Cover", src: req.photo_back },
-    { label: "Side / Edges", src: req.photo_side },
+    { label: "Front", src: req.photo_front },
+    { label: "Back", src: req.photo_back },
+    { label: "Edges", src: req.photo_side },
   ].filter((p) => p.src);
 
   const isWallet = req.payout_mode === "wallet" || req.is_buyback;
@@ -353,18 +377,18 @@ function ListingModal({ req, onClose, onRefresh }) {
     >
       <div className="sheet" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-handle" />
-        <button className="sheet-close" onClick={onClose} aria-label="Close listing details">
+        <button className="sheet-close" onClick={onClose} aria-label="Close">
           <CloseIcon size={17} />
         </button>
         <div className="auth-body">
-          <div className="eyebrow">Listing Details</div>
+          <div className="eyebrow">Submission</div>
           <h2 className="auth-title" style={{ fontSize: 21 }}>{req.title}</h2>
           <div className="muted" style={{ fontSize: 13, marginTop: -4 }}>
             {req.author} · {req.language}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 12 }}>
             <StatusBadge status={req.status} />
-            {isWallet && <span className="chip emerald" style={{ fontSize: 11 }}>ReShift Buyback</span>}
+            {isWallet && <span className="chip emerald" style={{ fontSize: 11 }}>Buyback</span>}
           </div>
           <p className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>
             {STATUS_HINT[req.status] || ""}
@@ -383,7 +407,7 @@ function ListingModal({ req, onClose, onRefresh }) {
 
           <div className="cart-summary" style={{ marginTop: 12 }}>
             <div className="cart-line">
-              <span>Seller MRP</span>
+              <span>MRP</span>
               <span>{req.mrp_not_printed ? "Not printed" : inr(req.printed_mrp)}</span>
             </div>
             <div className="cart-line">
@@ -391,8 +415,8 @@ function ListingModal({ req, onClose, onRefresh }) {
               <span>{req.condition_grade}</span>
             </div>
             <div className="cart-line">
-              <span>Payout Method</span>
-              <span>{isWallet ? "ReShift Wallet Credit" : "Hand-to-Hand Cash / UPI"}</span>
+              <span>Payout Mode</span>
+              <span>{isWallet ? "Wallet Credit" : "Cash / UPI"}</span>
             </div>
             <div className="cart-line grand">
               <span>Your Payout</span>
@@ -416,7 +440,7 @@ function ListingModal({ req, onClose, onRefresh }) {
               {req.offer_reason && <div className="offer-reason">{req.offer_reason}</div>}
               <div className="offer-actions">
                 <button className="btn btn-emerald btn-sm" disabled={busy} onClick={() => respond(true)}>
-                  Accept Offer — {inr(req.counter_offer)}
+                  Accept — {inr(req.counter_offer)}
                 </button>
                 <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => respond(false)}>
                   Decline
@@ -428,7 +452,7 @@ function ListingModal({ req, onClose, onRefresh }) {
           {req.status === "Approved - Wallet Credited" && (
             <div className="offer-box approved mt-8">
               <div style={{ fontSize: 12.5 }}>
-                <strong>{inr(req.payout)}</strong> has been credited to your <strong>ReShift Wallet</strong>! Keep the book ready for pickup.
+                <strong>{inr(req.payout)}</strong> added to your ReShift Wallet.
               </div>
             </div>
           )}
@@ -436,11 +460,7 @@ function ListingModal({ req, onClose, onRefresh }) {
           {req.status === "Approved - Ready for Pickup" && (
             <div className="offer-box approved mt-8">
               <div style={{ fontSize: 12.5 }}>
-                {isWallet ? (
-                  <>Approved at <strong>{inr(req.payout)}</strong>. This credit lands in your <strong>ReShift Wallet</strong> upon pickup.</>
-                ) : (
-                  <>Approved at <strong>{inr(req.payout)}</strong>. You will receive <strong>{inr(req.payout)} via Cash / UPI hand-to-hand</strong> when our team picks up the book.</>
-                )}
+                Approved at <strong>{inr(req.payout)}</strong> ({isWallet ? "Wallet Credit" : "Cash / UPI"} on pickup).
               </div>
             </div>
           )}
@@ -448,11 +468,7 @@ function ListingModal({ req, onClose, onRefresh }) {
           {req.status === "Picked Up & Credited" && req.payout && (
             <div className="offer-box credited mt-8">
               <CheckIcon size={15} />
-              <span>
-                {isWallet
-                  ? `${inr(req.payout)} credited to your ReShift Wallet for "${req.title}".`
-                  : `${inr(req.payout)} paid via Cash / UPI at pickup for "${req.title}".`}
-              </span>
+              <span>{inr(req.payout)} settled for "{req.title}".</span>
             </div>
           )}
         </div>
@@ -547,58 +563,88 @@ export default function SellFlow({ demoRequests = null }) {
       .then(({ data }) => setRequests(data || []));
   }, [session, demoRequests]);
 
+  // Fast Multi-Language Search (Local Regional + Google Books + OpenLibrary in parallel)
   useEffect(() => {
     const q = form.title.trim();
     if (justPickedRef.current) {
       justPickedRef.current = false;
       return;
     }
-    if (manualEntry || q.length < 3) {
+    if (manualEntry || q.length < 2) {
       setSuggestions([]);
       setShowSuggest(false);
       setSearching(false);
       return;
     }
+
+    const ql = q.toLowerCase();
+    // 1. Instant 0ms local matches (especially strong for Hindi & Gujarati)
+    const localMatches = REGIONAL_BOOKS.filter(
+      (b) =>
+        (b.lang === form.language || form.language === "English") &&
+        (b.title.toLowerCase().includes(ql) || b.author.toLowerCase().includes(ql))
+    ).map((b, idx) => ({
+      id: `local-${idx}-${b.title}`,
+      title: b.title,
+      author: b.author,
+      thumb: "",
+      cats: b.cats,
+      mrp: b.mrp,
+    }));
+
     setShowSuggest(true);
+    if (localMatches.length > 0) {
+      setSuggestions(localMatches.slice(0, 6));
+    }
     setSearching(true);
+
     clearTimeout(debounceRef.current);
     const reqId = ++searchReqRef.current;
+
     debounceRef.current = setTimeout(async () => {
-      const settle = (list) => {
-        if (searchReqRef.current !== reqId) return;
-        setSuggestions(list);
-        setSearching(false);
-      };
       try {
-        let list = [];
-        try {
-          list = await searchOpenLibrary(q);
-        } catch {
-          list = [];
-        }
-        if (list.length < 2) {
-          const code = GOOGLE_LANG_CODE[form.language] || "en";
-          let g = [];
-          try {
-            g = await searchGoogleBooks(q, `&langRestrict=${code}`);
-          } catch {
-            g = [];
+        const code = GOOGLE_LANG_CODE[form.language] || "en";
+        const langSuffix =
+          form.language === "Hindi"
+            ? " Hindi"
+            : form.language === "Gujarati"
+              ? " Gujarati"
+              : "";
+
+        const [olRes, gLangRes, gBroadRes] = await Promise.allSettled([
+          searchOpenLibrary(`${q}${langSuffix}`),
+          searchGoogleBooks(q, `&langRestrict=${code}`),
+          langSuffix ? searchGoogleBooks(`${q}${langSuffix}`, "") : Promise.resolve([]),
+        ]);
+
+        if (searchReqRef.current !== reqId) return;
+
+        const combined = [
+          ...localMatches,
+          ...(gLangRes.status === "fulfilled" ? gLangRes.value : []),
+          ...(gBroadRes.status === "fulfilled" ? gBroadRes.value : []),
+          ...(olRes.status === "fulfilled" ? olRes.value : []),
+        ];
+
+        const seen = new Set();
+        const deduped = [];
+        for (const item of combined) {
+          const key = `${item.title}|${item.author}`.toLowerCase().trim();
+          if (!seen.has(key)) {
+            seen.add(key);
+            deduped.push(item);
           }
-          if (g.length < 2) {
-            try {
-              g = await searchGoogleBooks(q, "");
-            } catch {
-              g = [];
-            }
-          }
-          const seen = new Set(list.map((i) => `${i.title}|${i.author}`.toLowerCase()));
-          list = [...list, ...g.filter((i) => !seen.has(`${i.title}|${i.author}`.toLowerCase()))];
         }
-        settle(list.slice(0, 6));
+
+        setSuggestions(deduped.slice(0, 6));
+        setSearching(false);
       } catch {
-        settle([]);
+        if (searchReqRef.current === reqId) {
+          setSearching(false);
+        }
       }
-    }, 350);
+    }, 260);
+
     return () => {
       clearTimeout(debounceRef.current);
       searchReqRef.current++;
@@ -630,8 +676,8 @@ export default function SellFlow({ demoRequests = null }) {
   const searchOpenLibrary = async (q) => {
     const fields = "key,title,author_name,cover_i,cover_edition_key,subject";
     const json = await fetchJsonLimited(
-      `https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=6&fields=${fields}`,
-      3000
+      `https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=5&fields=${fields}`,
+      2800
     );
     return (json.docs || [])
       .filter((d) => d.title)
@@ -644,15 +690,15 @@ export default function SellFlow({ demoRequests = null }) {
           : d.cover_edition_key
             ? `https://covers.openlibrary.org/b/olid/${d.cover_edition_key}-M.jpg`
             : "",
-        cats: (d.subject || []).slice(0, 10),
+        cats: (d.subject || []).slice(0, 8),
         mrp: null,
       }));
   };
 
   const searchGoogleBooks = async (q, extra) => {
     const json = await fetchJsonLimited(
-      `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}${extra}&maxResults=6`,
-      4000
+      `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}${extra}&maxResults=5`,
+      3200
     );
     return (json.items || [])
       .filter((i) => i.volumeInfo?.title)
@@ -675,7 +721,7 @@ export default function SellFlow({ demoRequests = null }) {
 
   const pickSuggestion = (s) => {
     justPickedRef.current = true;
-    const cats = mapGoogleCategories(s.cats, s.title);
+    const cats = s.cats?.length ? mapGoogleCategories(s.cats, s.title) : ["Self-Help"];
     setForm((f) => ({
       ...f,
       title: s.title,
@@ -686,7 +732,6 @@ export default function SellFlow({ demoRequests = null }) {
     setSuggestions([]);
     setShowSuggest(false);
     setManualEntry(false);
-    pushToast(`Auto-detected: ${cats.join(", ")}`, "success");
   };
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -717,15 +762,15 @@ export default function SellFlow({ demoRequests = null }) {
     if (!form.title.trim()) errs.title = "Book title is required";
     if (!form.author.trim()) errs.author = "Author name is required";
     if (!form.mrp_not_printed && (!form.printed_mrp || Number(form.printed_mrp) <= 0))
-      errs.printed_mrp = "Enter the printed MRP in rupees";
+      errs.printed_mrp = "Enter printed MRP";
     if (!photos.front || !photos.back || !photos.side)
-      errs.photos = "All 3 photos are required — front cover, back cover, and side/page edges";
+      errs.photos = "All 3 photos are required";
     if (!confirmed)
-      errs.checks = "Please tick the condition confirmation before submitting";
+      errs.checks = "Please confirm book condition";
     if (!address || !useSavedAddr) {
-      if (!addrForm.house.trim()) errs.house = "House / Flat / Shop No. is required";
+      if (!addrForm.house.trim()) errs.house = "House / Flat No. is required";
       if (!PINCODE_RE.test(addrForm.pincode.trim()))
-        errs.pincode = "Enter a valid 6-digit pincode";
+        errs.pincode = "Enter valid 6-digit pincode";
     }
     setErrors(errs);
     return Object.keys(errs).length === 0;
@@ -873,7 +918,7 @@ export default function SellFlow({ demoRequests = null }) {
       });
       if (error) throw error;
 
-      pushToast("Submitted for review — our team will respond within 24 hours", "success");
+      pushToast("Submitted for review", "success");
       setForm({
         title: "", author: "", language: form.language, condition_grade: "Mint",
         printed_mrp: "", mrp_not_printed: false, notes: "",
@@ -914,14 +959,14 @@ export default function SellFlow({ demoRequests = null }) {
     <>
       {done && (
         <div className="panel center fade-in mb-14">
-          <div className="empty" style={{ padding: "16px 0" }}>
+          <div className="empty" style={{ padding: "12px 0" }}>
             <div className="empty-icon" style={{ background: "var(--emerald-soft)", color: "var(--emerald-deep)" }}>
-              <CheckIcon size={26} />
+              <CheckIcon size={24} />
             </div>
-            <div className="empty-title">Book submitted for review</div>
-            <p>Track its live status in the My Listings tab. Our team responds within 24 hours.</p>
+            <div className="empty-title">Submitted for review</div>
+            <p>Review takes up to 24 hrs. Track status in My Listings.</p>
             <button className="btn btn-ghost btn-sm mt-8" onClick={() => { setDone(false); setTab("sell"); }}>
-              Submit Another Book
+              Sell Another Book
             </button>
           </div>
         </div>
@@ -949,18 +994,16 @@ export default function SellFlow({ demoRequests = null }) {
 
       {tab === "sell" && (
       <form className="panel" onSubmit={submit} noValidate>
-        <h3 className="panel-title"><SellIcon size={16} /> Book Details</h3>
-
         {buybackMeta && (
-          <div className="notice buyback-notice mb-14" style={{ background: "var(--emerald-soft)", borderColor: "var(--emerald)" }}>
+          <div className="notice buyback-notice mb-14">
             <span>
-              <strong>ReShift Buyback ({buybackMeta.book_code}):</strong> Returning a book bought from ReShift earns instant <strong>ReShift Wallet Credit</strong> (15%–20% based on condition) for your next order.
+              <strong>Buyback ({buybackMeta.book_code}):</strong> Earns 15%–20% instant ReShift Wallet Credit.
             </span>
           </div>
         )}
 
         <div className="field">
-          <label>Book Language</label>
+          <label>Language</label>
           <div className="lang-cards">
             {LANGUAGES.map((l) => (
               <button
@@ -984,17 +1027,23 @@ export default function SellFlow({ demoRequests = null }) {
             id="sf-title"
             value={form.title}
             onChange={set("title")}
-            onFocus={() => form.title.trim().length >= 3 && setShowSuggest(true)}
-            placeholder={`Start typing — e.g. ${form.language === "Gujarati" ? "સંપૂર્ણ ગીતા" : form.language === "Hindi" ? "डर तुम्हें रोकता है" : "Atomic Habits"}`}
+            onFocus={() => form.title.trim().length >= 2 && setShowSuggest(true)}
+            placeholder={
+              form.language === "Gujarati"
+                ? "e.g. Satya Na Prayogo, Rich Dad..."
+                : form.language === "Hindi"
+                  ? "e.g. Chanakya Niti, Atomic Habits..."
+                  : "e.g. Atomic Habits, Deep Work..."
+            }
             autoComplete="off"
             className={errors.title ? "err" : ""}
           />
-          {searching && showSuggest && (
+          {searching && showSuggest && suggestions.length === 0 && (
             <div className="suggest-box">
-              <div className="suggest-note">Looking up titles…</div>
+              <div className="suggest-note">Searching {form.language} books…</div>
             </div>
           )}
-          {!searching && showSuggest && suggestions.length > 0 && (
+          {showSuggest && suggestions.length > 0 && (
             <div className="suggest-box fade-in">
               {suggestions.map((s) => (
                 <button type="button" key={s.id} className="suggest-item" onClick={() => pickSuggestion(s)}>
@@ -1011,14 +1060,14 @@ export default function SellFlow({ demoRequests = null }) {
               ))}
             </div>
           )}
-          {!manualEntry && form.title.trim().length >= 3 && (
+          {!manualEntry && form.title.trim().length >= 2 && (
             <button type="button" className="manual-link" onClick={() => setManualEntry(true)}>
-              Book not listed? Enter title &amp; author manually
+              Enter manually
             </button>
           )}
           {manualEntry && (
             <button type="button" className="manual-link" onClick={() => setManualEntry(false)}>
-              Search book titles again
+              Back to suggestions
             </button>
           )}
           {errors.title && <div className="err-msg">{errors.title}</div>}
@@ -1026,23 +1075,25 @@ export default function SellFlow({ demoRequests = null }) {
 
         <div className="field">
           <label htmlFor="sf-author">Author</label>
-          <input id="sf-author" value={form.author} onChange={set("author")}
-            placeholder="Auto-filled — edit only if needed" className={errors.author ? "err" : ""} />
+          <input
+            id="sf-author"
+            value={form.author}
+            onChange={set("author")}
+            placeholder="Author name"
+            className={errors.author ? "err" : ""}
+          />
           {errors.author && <div className="err-msg">{errors.author}</div>}
         </div>
 
         {autoCats.length > 0 && (
           <div className="autocat-strip fade-in">
             <CheckIcon size={14} />
-            <span>
-              Category auto-detected: <strong>{autoCats.join(", ")}</strong>
-              <span className="muted"> — our team verifies it before the book goes live.</span>
-            </span>
+            <span>Category: <strong>{autoCats.join(", ")}</strong></span>
           </div>
         )}
 
         <div className="field">
-          <label>Book Condition {buybackMeta?.prev_cond ? `(Max allowed: ${buybackMeta.prev_cond})` : ""}</label>
+          <label>Condition {buybackMeta?.prev_cond ? `(Max: ${buybackMeta.prev_cond})` : ""}</label>
           <div className="tier-cards cond-cards">
             {SELL_TIERS.map((t) => {
               const locked = buybackMeta?.prev_cond && COND_RANK[t.id] > COND_RANK[buybackMeta.prev_cond];
@@ -1064,7 +1115,7 @@ export default function SellFlow({ demoRequests = null }) {
                   <div className="tier-name">{t.label}</div>
                   <div className="tier-desc">{locked ? `Bought as ${buybackMeta.prev_cond}` : t.desc}</div>
                   <div className="tier-pay">
-                    {pay > 0 ? `You get ${inr(pay)}` : `${pctLabel} ${buybackMeta ? "Wallet Credit" : "of MRP"}`}
+                    {pay > 0 ? inr(pay) : `${pctLabel} ${buybackMeta ? "Wallet" : "MRP"}`}
                   </div>
                 </button>
               );
@@ -1079,51 +1130,37 @@ export default function SellFlow({ demoRequests = null }) {
             value={form.mrp_not_printed ? "" : form.printed_mrp}
             onChange={set("printed_mrp")}
             inputMode="numeric"
-            placeholder="On the back cover, e.g. 499"
+            placeholder="Back cover MRP, e.g. 499"
             disabled={form.mrp_not_printed}
             className={errors.printed_mrp ? "err" : ""}
           />
-          <div className="hint">Copied from the back cover. The payout updates live as you type.</div>
           {errors.printed_mrp && <div className="err-msg">{errors.printed_mrp}</div>}
-          <label className="check-row" style={{ marginTop: 8 }}>
+          <label className="check-row" style={{ marginTop: 6 }}>
             <input
               type="checkbox"
               checked={form.mrp_not_printed}
               onChange={(e) => setForm((f) => ({ ...f, mrp_not_printed: e.target.checked }))}
             />
-            <span>MRP is not printed on this book</span>
+            <span>MRP not printed</span>
           </label>
-          {form.mrp_not_printed && (
-            <div className="notice mt-8">
-              No problem! Our team will check the current market price and send you a fair
-              offer within 24 hours.
-            </div>
-          )}
         </div>
 
         <div className="calc-box">
           <div className="calc-label">
-            Instant Payout Estimate · {tier.label}
-            {form.mrp_not_printed && !buybackMeta && " · finalised after review"}
+            Estimated Payout · {tier.label}
           </div>
           <div className="calc-amount">
-            {form.mrp_not_printed && !buybackMeta ? "Offer in 24 hrs" : payout ? inr(payout) : "₹—"}
+            {form.mrp_not_printed && !buybackMeta ? "Quote in 24 hrs" : payout ? inr(payout) : "₹—"}
           </div>
           {payout > 0 && (
             <div className="calc-sub">
-              {buybackMeta
-                ? `${inr(payout)} credited to your ReShift Wallet on pickup`
-                : `${inr(payout)} paid via Cash / UPI hand-to-hand at pickup`}
+              {buybackMeta ? "Wallet credit on pickup" : "Cash / UPI on pickup"}
             </div>
           )}
         </div>
 
-        <div className="field">
-          <label>Inspection Photos (all 3 required)</label>
-          <div className="notice" style={{ marginBottom: 10 }}>
-            <SearchIcon size={14} /> Follow the sample guide inside each box — shoot straight
-            from above, flat surface, good light.
-          </div>
+        <div className="field" style={{ marginTop: 14 }}>
+          <label>Photos (Front, Back &amp; Edges)</label>
           <div className="photo-grid">
             {PHOTO_SLOTS.map((s) => (
               <PhotoSlot
@@ -1141,7 +1178,6 @@ export default function SellFlow({ demoRequests = null }) {
         </div>
 
         <div className="field">
-          <label>Condition Declaration</label>
           <label className="check-row confirm-row">
             <input
               type="checkbox"
@@ -1154,9 +1190,14 @@ export default function SellFlow({ demoRequests = null }) {
         </div>
 
         <div className="field">
-          <label htmlFor="sf-notes">Any minor wear or notes to mention? (Optional)</label>
-          <textarea id="sf-notes" value={form.notes} onChange={set("notes")}
-            placeholder="e.g. Light crease on the spine, first page has a name written…" />
+          <label htmlFor="sf-notes">Notes (Optional)</label>
+          <textarea
+            id="sf-notes"
+            value={form.notes}
+            onChange={set("notes")}
+            placeholder="Minor wear or spine crease..."
+            style={{ minHeight: 58 }}
+          />
         </div>
 
         <div className="field">
@@ -1184,29 +1225,29 @@ export default function SellFlow({ demoRequests = null }) {
                   checked={!useSavedAddr}
                   onChange={() => setUseSavedAddr(false)}
                 />
-                <span className="addr-pick-line">Use a different pickup address for this request</span>
+                <span className="addr-pick-line">Use another address</span>
               </label>
               {!useSavedAddr && (
                 <div className="fade-in" style={{ marginTop: 12 }}>
                   <div className="field">
-                    <label htmlFor="sa-house">House / Flat / Shop No.</label>
+                    <label htmlFor="sa-house">House / Flat No.</label>
                     <input id="sa-house" value={addrForm.house} onChange={setAddr("house")}
                       placeholder="e.g. B-402" className={errors.house ? "err" : ""} />
                     {errors.house && <div className="err-msg">{errors.house}</div>}
                   </div>
                   <div className="field">
-                    <label htmlFor="sa-apt">Apartment / Society / Building Name</label>
+                    <label htmlFor="sa-apt">Apartment / Society</label>
                     <input id="sa-apt" value={addrForm.apartment} onChange={setAddr("apartment")}
                       placeholder="e.g. Shivalik Heights" />
                   </div>
                   <div className="field">
-                    <label htmlFor="sa-street">Street / Road / Landmark</label>
+                    <label htmlFor="sa-street">Street / Landmark</label>
                     <input id="sa-street" value={addrForm.street} onChange={setAddr("street")}
                       placeholder="e.g. Near Ram Setu Chowk" />
                   </div>
                   <div className="field-row">
                     <div className="field">
-                      <label htmlFor="sa-area">Area / Locality</label>
+                      <label htmlFor="sa-area">Area</label>
                       <select id="sa-area" value={addrForm.area} onChange={setAddr("area")}>
                         {SURAT_AREAS.map((a) => <option key={a}>{a}</option>)}
                       </select>
@@ -1214,46 +1255,43 @@ export default function SellFlow({ demoRequests = null }) {
                     <div className="field">
                       <label htmlFor="sa-pin">Pincode</label>
                       <input id="sa-pin" value={addrForm.pincode} onChange={setAddr("pincode")}
-                        inputMode="numeric" maxLength={6} placeholder="6-digit pincode"
+                        inputMode="numeric" maxLength={6} placeholder="395006"
                         className={errors.pincode ? "err" : ""} />
                       {errors.pincode && <div className="err-msg">{errors.pincode}</div>}
                     </div>
                   </div>
-                  <label className="check-row" style={{ marginTop: 10 }}>
+                  <label className="check-row" style={{ marginTop: 6 }}>
                     <input
                       type="checkbox"
                       checked={saveDefaultAddr}
                       onChange={(e) => setSaveDefaultAddr(e.target.checked)}
                     />
-                    <span>Save this as my default pickup address</span>
+                    <span>Save as default address</span>
                   </label>
                 </div>
               )}
             </>
           ) : (
             <>
-              <div className="hint" style={{ marginBottom: 10 }}>
-                Where should we pick the book up from?
-              </div>
               <div className="field">
-                <label htmlFor="sa-house">House / Flat / Shop No.</label>
+                <label htmlFor="sa-house">House / Flat No.</label>
                 <input id="sa-house" value={addrForm.house} onChange={setAddr("house")}
                   placeholder="e.g. B-402" className={errors.house ? "err" : ""} />
                 {errors.house && <div className="err-msg">{errors.house}</div>}
               </div>
               <div className="field">
-                <label htmlFor="sa-apt">Apartment / Society / Building Name</label>
+                <label htmlFor="sa-apt">Apartment / Society</label>
                 <input id="sa-apt" value={addrForm.apartment} onChange={setAddr("apartment")}
                   placeholder="e.g. Shivalik Heights" />
               </div>
               <div className="field">
-                <label htmlFor="sa-street">Street / Road / Landmark</label>
+                <label htmlFor="sa-street">Street / Landmark</label>
                 <input id="sa-street" value={addrForm.street} onChange={setAddr("street")}
                   placeholder="e.g. Near Ram Setu Chowk" />
               </div>
               <div className="field-row">
                 <div className="field">
-                  <label htmlFor="sa-area">Area / Locality</label>
+                  <label htmlFor="sa-area">Area</label>
                   <select id="sa-area" value={addrForm.area} onChange={setAddr("area")}>
                     {SURAT_AREAS.map((a) => <option key={a}>{a}</option>)}
                   </select>
@@ -1261,18 +1299,18 @@ export default function SellFlow({ demoRequests = null }) {
                 <div className="field">
                   <label htmlFor="sa-pin">Pincode</label>
                   <input id="sa-pin" value={addrForm.pincode} onChange={setAddr("pincode")}
-                    inputMode="numeric" maxLength={6} placeholder="6-digit pincode"
+                    inputMode="numeric" maxLength={6} placeholder="395006"
                     className={errors.pincode ? "err" : ""} />
                   {errors.pincode && <div className="err-msg">{errors.pincode}</div>}
                 </div>
               </div>
-              <label className="check-row" style={{ marginTop: 10 }}>
+              <label className="check-row" style={{ marginTop: 6 }}>
                 <input
                   type="checkbox"
                   checked={saveDefaultAddr}
                   onChange={(e) => setSaveDefaultAddr(e.target.checked)}
                 />
-                <span>Save this as my default pickup address</span>
+                <span>Save as default address</span>
               </label>
             </>
           )}
@@ -1281,11 +1319,6 @@ export default function SellFlow({ demoRequests = null }) {
         <button className="btn btn-emerald btn-block" disabled={busy}>
           {busy ? "Submitting…" : "Submit for Review"}
         </button>
-        <p className="center muted" style={{ fontSize: 11.5, margin: "8px 0 0" }}>
-          {buybackMeta
-            ? "Wallet credit is added upon book pickup."
-            : "Hand-to-hand Cash / UPI payout upon pickup."}
-        </p>
       </form>
       )}
 
@@ -1293,12 +1326,12 @@ export default function SellFlow({ demoRequests = null }) {
         <div className="panel fade-in">
           <h3 className="panel-title"><CameraIcon size={16} /> My Listings</h3>
           {requests === null ? (
-            <div className="empty"><p>Loading your submissions…</p></div>
+            <div className="empty"><p>Loading…</p></div>
           ) : requests.length === 0 ? (
             <div className="empty">
               <div className="empty-icon"><SellIcon size={24} /></div>
               <div className="empty-title">No submissions yet</div>
-              <p>Your submitted books and their live statuses will appear here.</p>
+              <p>Submitted books appear here.</p>
             </div>
           ) : (
             <div className="listing-rows">
