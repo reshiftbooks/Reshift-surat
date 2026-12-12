@@ -6,7 +6,7 @@ import { DownloadIcon, CloseIcon } from "./Icons";
 const NEVER_KEY = "reshift_install_never";
 const COUNT_KEY = "reshift_install_count";
 
-export default function InstallPrompt() {
+export default function InstallBanner() {
   const [visible, setVisible] = useState(false);
   const [deferred, setDeferred] = useState(null);
 
