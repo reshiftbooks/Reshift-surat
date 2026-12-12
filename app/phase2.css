@@ -1248,3 +1248,36 @@ html[data-theme="dark"] [class*="drawer"] *,
 html[data-theme="dark"] [class*="Drawer"] * {
   border-color: #2a2f38;
 }
+/* ============================================================================
+   MOBILE SELL FLOW PHOTO GRID — ZERO HORIZONTAL OVERFLOW ON ANY PHONE
+   ============================================================================ */
+.photo-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+.photo-grid > *,
+.guide-upload-wrap,
+.mini-upload {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+@media (max-width: 640px) {
+  .photo-grid {
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+  }
+  .guide-svg {
+    width: 60px !important;
+    height: 46px !important;
+  }
+  .sell-flow,
+  .card,
+  main {
+    overflow-x: hidden !important;
+  }
+}
