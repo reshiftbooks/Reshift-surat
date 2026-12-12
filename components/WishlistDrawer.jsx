@@ -30,14 +30,16 @@ export default function WishlistDrawer({ open, onClose }) {
         }}
       >
         <div
+          className="wishlist-drawer"
           onClick={(e) => e.stopPropagation()}
           style={{
             width: "100%",
             maxWidth: 420,
             height: "100%",
-            background: "var(--surface, #ffffff)",
-            color: "var(--ink, #111827)",
-            boxShadow: "-8px 0 32px rgba(0, 0, 0, 0.18)",
+            background: "var(--card)",
+            color: "var(--ink)",
+            borderLeft: "1px solid var(--line)",
+            boxShadow: "-8px 0 32px rgba(0, 0, 0, 0.35)",
             display: "flex",
             flexDirection: "column",
             overflow: "hidden",
@@ -50,11 +52,11 @@ export default function WishlistDrawer({ open, onClose }) {
               alignItems: "center",
               justifyContent: "space-between",
               padding: "16px 18px",
-              borderBottom: "1px solid var(--line, #e5e7eb)",
-              background: "var(--surface, #ffffff)",
+              borderBottom: "1px solid var(--line)",
+              background: "var(--card)",
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--ink)" }}>
               <HeartIcon size={18} />
               <strong style={{ fontSize: 16 }}>Saved Books</strong>
               <span className="chip">{wishlist.length}</span>
@@ -67,9 +69,9 @@ export default function WishlistDrawer({ open, onClose }) {
                 width: 34,
                 height: 34,
                 borderRadius: "50%",
-                border: "1px solid var(--line, #e5e7eb)",
-                background: "var(--bg, #f9fafb)",
-                color: "var(--ink, #111827)",
+                border: "1px solid var(--line)",
+                background: "var(--bg)",
+                color: "var(--ink)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -86,6 +88,7 @@ export default function WishlistDrawer({ open, onClose }) {
               flex: 1,
               overflowY: "auto",
               padding: "8px 18px 24px",
+              background: "var(--card)",
             }}
           >
             {wishlist.length === 0 ? (
@@ -106,7 +109,7 @@ export default function WishlistDrawer({ open, onClose }) {
                       alignItems: "center",
                       gap: 12,
                       padding: "14px 0",
-                      borderBottom: "1px solid var(--line-soft, #f3f4f6)",
+                      borderBottom: "1px solid var(--line-soft)",
                     }}
                   >
                     <img
@@ -120,15 +123,16 @@ export default function WishlistDrawer({ open, onClose }) {
                         borderRadius: 8,
                         cursor: "pointer",
                         flexShrink: 0,
-                        border: "1px solid var(--line-soft, #e5e7eb)",
+                        border: "1px solid var(--line)",
+                        background: "var(--bg)",
                       }}
                     />
                     <div
                       style={{ flex: 1, minWidth: 0, cursor: "pointer" }}
                       onClick={() => setSelectedBook(b)}
                     >
-                      <div className="order-item-title">{b.title}</div>
-                      <div className="meta-line">
+                      <div className="order-item-title" style={{ color: "var(--ink)" }}>{b.title}</div>
+                      <div className="meta-line" style={{ color: "var(--muted)" }}>
                         {b.author} · {b.condition_grade}
                       </div>
                       <div style={{ marginTop: 5, display: "flex", alignItems: "center", gap: 8 }}>
@@ -143,7 +147,7 @@ export default function WishlistDrawer({ open, onClose }) {
                       </div>
                     </div>
 
-                    <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end" }}>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end", flexShrink: 0 }}>
                       <button
                         type="button"
                         className="btn btn-emerald btn-sm"
