@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { inr } from "@/lib/constants";
 import { useApp } from "@/lib/AppContext";
 import { WalletIcon, SearchIcon, CartIcon, SunIcon, MoonIcon, HeartIcon, CloseIcon } from "./Icons";
 import WishlistDrawer from "./WishlistDrawer";
