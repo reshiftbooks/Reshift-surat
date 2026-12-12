@@ -1225,3 +1225,51 @@ html[data-theme="dark"] .txn-ic.debit,
 
 html[data-theme="dark"] .cover-wrap,
 .dark .cover-wrap { background: linear-gradient(135deg, #1a1e25, #22272f); }
+
+/* ============================================================
+   DARK MODE — admin tabs, seller/customer card, filter pills,
+   coupon action buttons. 100% additive: light mode, layout,
+   logic and the fixed "Sold" badge are untouched.
+   ============================================================ */
+
+/* 1) Admin 5-tab switcher bar (Inventory / Sell Requests / …) */
+html[data-theme="dark"] .admin-tabs,
+.dark .admin-tabs {
+  background: #161b20;
+  border: 1px solid #262d33;
+}
+html[data-theme="dark"] .admin-tab.active,
+.dark .admin-tab.active {
+  background: #065f46;
+  color: #ffffff;
+}
+
+/* 2) Seller & customer info card (name, USR-101, phone, address) */
+html[data-theme="dark"] .seller-box,
+.dark .seller-box {
+  background: #121619;
+  border-color: #262d33;
+  color: #f3f4f6;
+}
+html[data-theme="dark"] .seller-box .avatar,
+.dark .seller-box .avatar {
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+  border: 1px solid #1e5c4a;
+}
+
+/* 3) Filter pills (Orders: All Time / Today / This Month + area & status) */
+html[data-theme="dark"] .chip-btn.active,
+.dark .chip-btn.active {
+  background: #10b981;
+  border-color: #10b981;
+  color: #06281e;
+}
+
+/* 4) Coupon action buttons (Public / ✓ Active) use .chip-btn.active — fixed by rule 3 */
+
+/* same bug class: admin notes box inside request/order cards */
+html[data-theme="dark"] .req-notes,
+.dark .req-notes {
+  background: #1d222b;
+}
