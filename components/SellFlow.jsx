@@ -94,30 +94,81 @@ function StatusBadge({ status }) {
 }
 
 function PhotoSlot({ label, caption, Guide, file, onPick, onClear }) {
+  const camRef = useRef(null);
+  const galRef = useRef(null);
+
   return (
     <div className="guide-upload-wrap">
-      <label className="upload-zone mini-upload guide-upload" aria-label={`${label} — take photo or upload`}>
-        <input type="file" accept="image/*" onChange={onPick} />
+      <div className="upload-zone mini-upload guide-upload" aria-label={`${label} — take photo or upload`}>
+        <input
+          ref={camRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          onChange={onPick}
+          style={{ display: "none" }}
+        />
+        <input
+          ref={galRef}
+          type="file"
+          accept="image/*"
+          onChange={onPick}
+          style={{ display: "none" }}
+        />
+
         {file ? (
           <>
-            <img src={URL.createObjectURL(file)} alt={`${label} preview`} />
-            <div style={{ fontSize: 11 }}><strong>{label}</strong> — tap to change</div>
+            <img
+              src={URL.createObjectURL(file)}
+              alt={`${label} preview`}
+              onClick={() => galRef.current?.click()}
+              style={{ cursor: "pointer" }}
+            />
+            <div style={{ fontSize: 11 }}><strong>{label}</strong> — tap button below to change</div>
           </>
         ) : (
-          <>
+          <div
+            onClick={() => camRef.current?.click()}
+            style={{ cursor: "pointer", width: "100%", display: "flex", flexDirection: "column", alignItems: "center" }}
+          >
             <Guide />
             <div className="guide-caption">{caption}</div>
             <div className="guide-label">{label}</div>
-          </>
+          </div>
         )}
+
         {file && (
-          <button type="button" className="slot-clear" onClick={onClear} aria-label={`Remove ${label} photo`}>
+          <button
+            type="button"
+            className="slot-clear"
+            onClick={(e) => {
+              e.stopPropagation();
+              onClear();
+            }}
+            aria-label={`Remove ${label} photo`}
+          >
             <CloseIcon size={13} />
           </button>
         )}
-      </label>
-      <div className="upload-source-hint">
-        <CameraIcon size={12} /> Take Photo or Upload
+      </div>
+
+      <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+        <button
+          type="button"
+          className="btn btn-emerald btn-sm"
+          style={{ flex: 1, padding: "6px 8px", fontSize: 11.5, display: "flex", alignItems: "center", justifyContent: "center", gap: 4 }}
+          onClick={() => camRef.current?.click()}
+        >
+          <CameraIcon size={13} /> Camera
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          style={{ flex: 1, padding: "6px 8px", fontSize: 11.5 }}
+          onClick={() => galRef.current?.click()}
+        >
+          Gallery
+        </button>
       </div>
     </div>
   );
