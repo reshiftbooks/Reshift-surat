@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { supabase } from "@/lib/supabase";
 import { useApp } from "@/lib/AppContext";
-import { inr } from "@/lib/constants";
-import { WalletIcon, SearchIcon, CartIcon, SunIcon, MoonIcon, HeartIcon } from "./Icons";
+import { WalletIcon, SearchIcon, CartIcon, SunIcon, MoonIcon, HeartIcon, CloseIcon } from "./Icons";
 import WishlistDrawer from "./WishlistDrawer";
 import AnnouncementsDrawer from "./AnnouncementsDrawer";
 
@@ -23,6 +23,43 @@ export default function Header() {
   const [wishOpen, setWishOpen] = useState(false);
   const [annOpen, setAnnOpen] = useState(false);
   const [hasUnreadAnn, setHasUnreadAnn] = useState(false);
+  const [banner, setBanner] = useState(null);
+
+  useEffect(() => {
+    supabase
+      .from("announcements")
+      .select("*")
+      .eq("active", true)
+      .eq("show_banner", true)
+      .order("starts_at", { ascending: false })
+      .then(({ data }) => {
+        const now = Date.now();
+        const latest = (data || []).find((a) => {
+          const startOk = !a.starts_at || new Date(a.starts_at).getTime() <= now;
+          const endOk = !a.ends_at || new Date(a.ends_at).getTime() > now;
+          return startOk && endOk;
+        });
+        if (!latest) return;
+        const key = `reshift_banner_views_${latest.id}`;
+        const views = Number(localStorage.getItem(key) || 0);
+        if (views < 2) {
+          localStorage.setItem(key, String(views + 1));
+          setBanner(latest);
+        }
+      });
+  }, []);
+
+  const dismissBanner = () => {
+    if (banner) {
+      localStorage.setItem(`reshift_banner_views_${banner.id}`, "99");
+      setBanner(null);
+    }
+  };
+
+  const openBannerDetails = () => {
+    dismissBanner();
+    setAnnOpen(true);
+  };
 
   const onBrowse = pathname === "/";
 
@@ -40,6 +77,59 @@ export default function Header() {
 
   return (
     <>
+      {banner && (
+        <div
+          style={{
+            background: "var(--emerald-deep, #065f46)",
+            color: "#ffffff",
+            fontSize: 12.5,
+            padding: "7px 14px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 10,
+          }}
+        >
+          <button
+            type="button"
+            onClick={openBannerDetails}
+            style={{
+              background: "none",
+              border: "none",
+              color: "#ffffff",
+              padding: 0,
+              cursor: "pointer",
+              textAlign: "left",
+              lineHeight: 1.35,
+            }}
+          >
+            <strong style={{ marginRight: 6 }}>🎉 {banner.tag}:</strong>
+            <span>{banner.title}</span>
+            <span style={{ textDecoration: "underline", marginLeft: 8, fontWeight: 600 }}>View</span>
+          </button>
+          <button
+            type="button"
+            onClick={dismissBanner}
+            aria-label="Close announcement banner"
+            style={{
+              background: "rgba(255,255,255,0.16)",
+              border: "none",
+              color: "#ffffff",
+              width: 22,
+              height: 22,
+              borderRadius: "50%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+          >
+            <CloseIcon size={13} />
+          </button>
+        </div>
+      )}
+
       <header className="header">
         <div className="header-inner">
           <Link href="/" className="wordmark" aria-label="ReShift home">
