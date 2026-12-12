@@ -17,10 +17,31 @@ import {
   CartIcon,
   DownloadIcon,
   CheckIcon,
+  ChatIcon,
 } from "@/components/Icons";
 
 const EMPTY_ADDR = { house: "", apartment: "", street: "", area: "Varachha", pincode: "" };
 const PINCODE_RE = /^[1-9][0-9]{5}$/;
+const SUPPORT_WA = "919426570682";
+
+const FAQS = [
+  {
+    q: "How fast is delivery in Surat?",
+    a: "All orders are delivered free across Surat within 5–7 working days. We confirm your delivery slot on WhatsApp before arriving.",
+  },
+  {
+    q: "How do I pay for my books?",
+    a: "Pay Cash or UPI right at your doorstep upon delivery, or use your ReShift Wallet balance during checkout.",
+  },
+  {
+    q: "How does Resell / Buyback work?",
+    a: "Once your order is Delivered, tap 'Resell' on any book in My Orders to get 15%–20% instant or pickup wallet credit.",
+  },
+  {
+    q: "Can I cancel an order?",
+    a: "Yes, free cancellation is available right from My Orders within the cancellation window — any wallet balance used is refunded immediately.",
+  },
+];
 
 export function calcBuybackCredit(sellingPrice, condition = "Good") {
   const sp = Number(sellingPrice || 0);
@@ -38,6 +59,8 @@ export default function ProfilePage() {
   const [busy, setBusy] = useState(false);
   const [orders, setOrders] = useState(null);
   const [isInstalled, setIsInstalled] = useState(false);
+  const [referrals, setReferrals] = useState([]);
+  const [openFaq, setOpenFaq] = useState(null);
 
   useEffect(() => {
     const standalone =
@@ -59,6 +82,13 @@ export default function ProfilePage() {
       .select("*")
       .order("created_at", { ascending: false })
       .then(({ data }) => setOrders(data || []));
+
+    supabase
+      .from("referrals")
+      .select("*")
+      .eq("referrer_id", session.user.id)
+      .order("created_at", { ascending: false })
+      .then(({ data }) => setReferrals(data || []));
   }, [session]);
 
   const handleInstallApp = async () => {
@@ -138,6 +168,31 @@ export default function ProfilePage() {
   }
 
   const initial = (profile?.full_name || "R").trim().charAt(0).toUpperCase();
+  const refCode =
+    profile?.referral_code ||
+    `REF${(profile?.user_code || "101").replace(/\D/g, "")}`;
+  const shareUrl = `https://reshift-surat.vercel.app/?ref=${refCode}`;
+  const refEarned = referrals.reduce(
+    (sum, r) => sum + (r.signup_credited ? Number(r.signup_bonus || 15) : 0) + (r.order_credited ? Number(r.order_bonus || 35) : 0),
+    0
+  );
+
+  const shareReferral = () => {
+    const text =
+      `Hey! Buy & sell pre-loved books in Surat at up to 60% off on ReShift 📚\n\n` +
+      `Sign up using my referral code *${refCode}* and get *₹25 instant wallet bonus* on your account:\n${shareUrl}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+  };
+
+  const copyRefCode = () => {
+    navigator.clipboard?.writeText(refCode);
+    pushToast(`Referral code ${refCode} copied!`, "success");
+  };
+
+  const supportMsg = encodeURIComponent(
+    `Hi ReShift Support! I need help with my account.\nName: ${profile?.full_name || "Reader"}\nUser ID: ${profile?.user_code || "USR-—"}\nQuery: `
+  );
+
   const set = (k) => (e) => setEditing((a) => ({ ...a, [k]: e.target.value }));
 
   const validate = () => {
@@ -220,7 +275,7 @@ export default function ProfilePage() {
         </div>
       </div>
 
-      {/* Trustworthy ReShift App Card */}
+      {/* Refer & Earn ₹50 Card */}
       <div
         className="panel fade-in"
         style={{
@@ -228,6 +283,55 @@ export default function ProfilePage() {
           borderColor: "var(--emerald-line)",
         }}
       >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <strong style={{ fontSize: 15 }}>🎁 Refer &amp; Earn ₹50</strong>
+              <span className="chip emerald" style={{ fontSize: 10.5 }}>Wallet Reward</span>
+            </div>
+            <p className="meta-line" style={{ marginTop: 4 }}>
+              Friend gets <strong>₹25</strong> on signup. You get <strong>₹15</strong> when they join + <strong>₹35</strong> when their 1st order is delivered!
+            </p>
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            marginTop: 12,
+            padding: "10px 12px",
+            borderRadius: 10,
+            background: "var(--surface)",
+            border: "1px dashed var(--emerald)",
+            flexWrap: "wrap",
+          }}
+        >
+          <div>
+            <div className="muted" style={{ fontSize: 11 }}>Your Referral Code</div>
+            <strong style={{ fontSize: 15, letterSpacing: 0.5 }}>{refCode}</strong>
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={copyRefCode}>
+              Copy Code
+            </button>
+            <button type="button" className="btn btn-emerald btn-sm" onClick={shareReferral}>
+              <ChatIcon size={14} /> Share on WhatsApp
+            </button>
+          </div>
+        </div>
+
+        {referrals.length > 0 && (
+          <div className="meta-line" style={{ marginTop: 10 }}>
+            Invited: <strong>{referrals.length} friend{referrals.length > 1 ? "s" : ""}</strong> · Total Earned: <strong style={{ color: "var(--emerald-deep)" }}>{inr(refEarned)}</strong>
+          </div>
+        )}
+      </div>
+
+      {/* ReShift Mobile App Card */}
+      <div className="panel fade-in">
         <div style={{ display: "flex", alignItems: "center", gap: 12, justifyContent: "space-between", flexWrap: "wrap" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12, flex: 1, minWidth: 200 }}>
             <div
@@ -268,6 +372,7 @@ export default function ProfilePage() {
         </div>
       </div>
 
+      {/* Saved Address */}
       <div className="panel">
         <h3 className="panel-title">
           <PinIcon size={16} /> Saved Address
@@ -361,6 +466,7 @@ export default function ProfilePage() {
         )}
       </div>
 
+      {/* My Orders */}
       <div className="panel">
         <h3 className="panel-title"><CartIcon size={16} /> My Orders
           <span className="chip" style={{ marginLeft: 4 }}>{orders?.length ?? 0}</span>
@@ -443,6 +549,53 @@ export default function ProfilePage() {
             );
           })
         )}
+      </div>
+
+      {/* Help & Support (FAQs + 1-Tap WhatsApp 9426570682) */}
+      <div className="panel">
+        <h3 className="panel-title"><ChatIcon size={16} /> Help &amp; Support</h3>
+        <div style={{ marginBottom: 14 }}>
+          {FAQS.map((f, idx) => (
+            <div key={idx} style={{ borderBottom: "1px solid var(--line-soft)", padding: "10px 0" }}>
+              <button
+                type="button"
+                onClick={() => setOpenFaq(openFaq === idx ? null : idx)}
+                style={{
+                  width: "100%",
+                  background: "none",
+                  border: "none",
+                  padding: 0,
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  textAlign: "left",
+                  fontWeight: 650,
+                  fontSize: 13.5,
+                  color: "var(--ink)",
+                  cursor: "pointer",
+                }}
+              >
+                <span>{f.q}</span>
+                <span style={{ fontSize: 16, marginLeft: 8 }}>{openFaq === idx ? "−" : "+"}</span>
+              </button>
+              {openFaq === idx && (
+                <p className="meta-line" style={{ marginTop: 6, lineHeight: 1.45 }}>{f.a}</p>
+              )}
+            </div>
+          ))}
+        </div>
+
+        <a
+          href={`https://wa.me/${SUPPORT_WA}?text=${supportMsg}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="btn btn-emerald btn-block"
+        >
+          <ChatIcon size={16} /> Chat with ReShift Support on WhatsApp
+        </a>
+        <div className="hint" style={{ textAlign: "center", marginTop: 6 }}>
+          Support WhatsApp: +91 94265 70682 · Replies within a few hours
+        </div>
       </div>
 
       <div className="panel">
