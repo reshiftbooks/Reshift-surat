@@ -11,10 +11,22 @@ const chipClass = (grade) =>
 
 export default function BookSheet({ book, onClose }) {
   const { addToCart, cart, wishlistIds, toggleWishlist } = useApp();
-  const [zoom, setZoom] = useState(null); // index into actual_photos
+  const [zoom, setZoom] = useState(null);
+  const [isDark, setIsDark] = useState(false);
 
   useEffect(() => {
     document.body.classList.add("modal-open");
+    const checkDark = () => {
+      const root = document.documentElement;
+      const body = document.body;
+      setIsDark(
+        root.getAttribute("data-theme") === "dark" ||
+        body.getAttribute("data-theme") === "dark" ||
+        root.classList.contains("dark") ||
+        body.classList.contains("dark")
+      );
+    };
+    checkDark();
     return () => document.body.classList.remove("modal-open");
   }, []);
 
@@ -65,21 +77,40 @@ export default function BookSheet({ book, onClose }) {
             </div>
           </div>
 
-          <div className="savings-card">
-            <div className="savings-title">Your Savings, Itemized</div>
-            <div className="savings-row">
+          <div
+            className="savings-card"
+            style={
+              isDark
+                ? {
+                    background: "linear-gradient(160deg, #10241c 0%, #161b20 100%)",
+                    border: "1px solid #244034",
+                  }
+                : undefined
+            }
+          >
+            <div className="savings-title" style={isDark ? { color: "#34d399" } : undefined}>
+              Your Savings, Itemized
+            </div>
+            <div className="savings-row" style={isDark ? { color: "#d1d5db" } : undefined}>
               <span>Printed MRP</span>
-              <span style={{ textDecoration: "line-through", color: "var(--faint)" }}>
+              <span style={{ textDecoration: "line-through", color: isDark ? "#9ca3af" : "var(--faint)" }}>
                 {inr(book.printed_mrp)}
               </span>
             </div>
-            <div className="savings-row">
+            <div className="savings-row" style={isDark ? { color: "#d1d5db" } : undefined}>
               <span>Pre-loved discount ({pct}%)</span>
-              <span className="save-val">− {inr(save)}</span>
+              <span className="save-val" style={isDark ? { color: "#34d399" } : undefined}>
+                − {inr(save)}
+              </span>
             </div>
-            <div className="savings-row total">
+            <div
+              className="savings-row total"
+              style={isDark ? { borderTopColor: "#244034", color: "#f9fafb" } : undefined}
+            >
               <span>ReShift Price</span>
-              <span className="save-val">{inr(book.selling_price)}</span>
+              <span className="save-val" style={isDark ? { color: "#34d399" } : undefined}>
+                {inr(book.selling_price)}
+              </span>
             </div>
           </div>
 
