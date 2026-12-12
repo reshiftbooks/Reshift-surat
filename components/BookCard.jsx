@@ -13,18 +13,21 @@ export default function BookCard({ book, onOpen }) {
   const saved = wishlistIds.has(book.id);
 
   return (
-    <article className="book-card" onClick={() => onOpen(book)} tabIndex={0}
+    <article
+      className="book-card"
+      onClick={() => onOpen(book)}
+      tabIndex={0}
       onKeyDown={(e) => e.key === "Enter" && onOpen(book)}
-      role="button" aria-label={`${book.title} by ${book.author}`}>
+      role="button"
+      aria-label={`${book.title} by ${book.author}`}
+    >
       <div className="cover-wrap">
         {book.cover_url ? (
           <img src={book.cover_url} alt={`${book.title} cover`} loading="lazy" />
         ) : (
-          <div style={{ position: "absolute", inset: 0, background: "#eee9e0" }} />
+          <div style={{ position: "absolute", inset: 0, background: "var(--line-soft)" }} />
         )}
-        <span className={`badge-cond ${pillClass(book.condition_grade)}`}>
-          {book.condition_grade}
-        </span>
+
         <button
           className={`heart-btn ${saved ? "active" : ""}`}
           onClick={(e) => {
@@ -34,22 +37,29 @@ export default function BookCard({ book, onOpen }) {
           aria-label={saved ? `Remove ${book.title} from wishlist` : `Save ${book.title} to wishlist`}
           aria-pressed={saved}
         >
-          <HeartIcon size={16} filled={saved} />
+          <HeartIcon size={15} filled={saved} />
         </button>
+
         {book.status === "Sold" && (
           <div className="badge-sold"><span>Sold</span></div>
         )}
       </div>
+
       <div className="book-card-body">
-        <div className="book-title">{book.title}</div>
-        <div className="book-author">
-          {book.author}
+        <div className="book-meta-top">
+          <span className={`badge-cond inline-cond ${pillClass(book.condition_grade)}`}>
+            {book.condition_grade}
+          </span>
           <span className="lang-tag">{book.language || "English"}</span>
         </div>
+
+        <div className="book-title">{book.title}</div>
+        <div className="book-author">{book.author}</div>
+
         <div className="price-row">
           <span className="price-now">{inr(book.selling_price)}</span>
           <span className="price-mrp">{inr(book.printed_mrp)}</span>
-          {pct > 0 && <span className="badge-off">{pct}% OFF</span>}
+          {pct > 0 && <span className="badge-off">{pct}% off</span>}
         </div>
       </div>
     </article>
