@@ -22,20 +22,20 @@ export function AppProvider({ children }) {
 
   // ---- auth state ----
   const [session, setSession] = useState(null);
-  const [user, setUser] = useState(null); // auth user
-  const [profile, setProfile] = useState(null); // profiles row
+  const [user, setUser] = useState(null);
+  const [profile, setProfile] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const isAdmin = (user?.email || "").toLowerCase() === ADMIN_EMAIL;
 
   // ---- cart ----
-  const [cart, setCart] = useState([]); // array of book rows
+  const [cart, setCart] = useState([]);
   const [cartOpen, setCartOpen] = useState(false);
 
   // ---- wishlist ----
-  const [wishlist, setWishlist] = useState([]); // array of book rows
+  const [wishlist, setWishlist] = useState([]);
 
   // ---- auth modal ----
-  const [authModal, setAuthModal] = useState(null); // null | 'login' | 'signup'
+  const [authModal, setAuthModal] = useState(null);
   const pendingActionRef = useRef(null);
 
   // ---- toasts ----
@@ -80,6 +80,44 @@ export function AppProvider({ children }) {
       .eq("id", userId);
   }, []);
 
+  // ---- hydrate cart books by IDs ----
+  const hydrateCartByIds = useCallback(
+    async (userId, ids) => {
+      const uniqueIds = Array.from(new Set((ids || []).filter(Boolean)));
+      if (!uniqueIds.length) {
+        setCart([]);
+        try {
+          localStorage.setItem(CART_KEY, "[]");
+        } catch {}
+        return;
+      }
+      const { data } = await supabase
+        .from("books")
+        .select("*")
+        .in("id", uniqueIds)
+        .eq("status", "Available");
+
+      const validBooks = data || [];
+      setCart(validBooks);
+
+      const cleanIds = validBooks.map((b) => b.id);
+      try {
+        localStorage.setItem(CART_KEY, JSON.stringify(cleanIds));
+      } catch {}
+      if (
+        userId &&
+        (cleanIds.length !== uniqueIds.length ||
+          cleanIds.some((id, i) => id !== uniqueIds[i]))
+      ) {
+        await supabase
+          .from("profiles")
+          .update({ cart_book_ids: cleanIds })
+          .eq("id", userId);
+      }
+    },
+    []
+  );
+
   // ---- cart persistence (syncs across PC & Phone) ----
   const loadCart = useCallback(
     async (userId = null) => {
@@ -102,35 +140,13 @@ export function AppProvider({ children }) {
         }
       }
 
-      // Use cloud cart as primary source of truth when logged in; merge any offline local items
       const mergedIds = userId
         ? Array.from(new Set([...cloudIds, ...localIds]))
         : localIds;
 
-      if (!mergedIds.length) {
-        setCart([]);
-        return;
-      }
-
-      const { data } = await supabase
-        .from("books")
-        .select("*")
-        .in("id", mergedIds)
-        .eq("status", "Available");
-
-      const validBooks = data || [];
-      setCart(validBooks);
-
-      const cleanIds = validBooks.map((b) => b.id);
-      if (
-        userId &&
-        (cleanIds.length !== cloudIds.length ||
-          cleanIds.some((id, i) => id !== cloudIds[i]))
-      ) {
-        await syncCartIds(userId, cleanIds);
-      }
+      await hydrateCartByIds(userId, mergedIds);
     },
-    [syncCartIds]
+    [hydrateCartByIds]
   );
 
   const addToCart = useCallback(
@@ -277,18 +293,57 @@ export function AppProvider({ children }) {
     };
   }, [fetchProfile, loadCart, loadWishlist]);
 
-  // Re-sync cart when switching back to browser tab / phone app
+  // ---- LIVE REALTIME SYNC (Wallet + Cart + Wishlist across PC & Phone) ----
   useEffect(() => {
     if (!user?.id) return;
+
+    const channel = supabase
+      .channel(`user-live-sync-${user.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "profiles",
+          filter: `id=eq.${user.id}`,
+        },
+        (payload) => {
+          const updated = payload.new;
+          if (!updated) return;
+          setProfile(updated);
+          if (Array.isArray(updated.cart_book_ids)) {
+            hydrateCartByIds(user.id, updated.cart_book_ids);
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "wishlists",
+          filter: `user_id=eq.${user.id}`,
+        },
+        () => {
+          loadWishlist();
+        }
+      )
+      .subscribe();
+
     const onVisible = () => {
       if (document.visibilityState === "visible") {
         loadCart(user.id);
         fetchProfile(user.id);
+        loadWishlist();
       }
     };
     document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [user, loadCart, fetchProfile]);
+
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      supabase.removeChannel(channel);
+    };
+  }, [user, hydrateCartByIds, loadWishlist, loadCart, fetchProfile]);
 
   const requireAuth = useCallback(
     (mode, action = null) => {
