@@ -25,6 +25,7 @@ export default function CartDrawer() {
     clearCart,
     session,
     walletBalance,
+    refreshProfile,
     setAuthModal,
     pushToast,
   } = useApp();
@@ -97,9 +98,11 @@ export default function CartDrawer() {
     ? Math.min(Math.round(Number(coupon.discount_amount)), total)
     : 0;
   const afterCoupon = Math.max(0, total - couponDiscount);
+
+  const availWallet = Number(walletBalance || 0);
   const walletApplied =
-    checkoutView && useWallet && walletBalance > 0
-      ? Math.min(walletBalance, afterCoupon)
+    session && useWallet && availWallet > 0
+      ? Math.min(availWallet, afterCoupon)
       : 0;
   const payable = Math.max(0, afterCoupon - walletApplied);
 
@@ -186,7 +189,7 @@ export default function CartDrawer() {
     const { data, error } = await supabase.rpc("place_order", {
       p_book_ids: cart.map((b) => b.id),
       p_address_id: address.id,
-      p_use_wallet: useWallet && walletBalance > 0,
+      p_use_wallet: useWallet && availWallet > 0,
       p_coupon_code: isCouponValidNow ? coupon.code : null,
     });
     setPlacing(false);
@@ -197,6 +200,10 @@ export default function CartDrawer() {
     clearCart();
     setCoupon(null);
     setCouponInput("");
+    setUseWallet(false);
+    if (typeof refreshProfile === "function") {
+      refreshProfile();
+    }
     setPlaced(data);
     pushToast(`Order ${data.order_code} placed — delivery in 5–7 working days`, "success");
   };
@@ -358,10 +365,10 @@ export default function CartDrawer() {
                   <span className="em">FREE</span>
                 </div>
 
-                {checkoutView && session && walletBalance > 0 && (
+                {session && availWallet > 0 && (
                   <label className="wallet-switch-row">
                     <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                      <WalletIcon size={15} /> Apply ReShift Wallet ({inr(walletBalance)} available)
+                      <WalletIcon size={15} /> Apply ReShift Wallet ({inr(availWallet)} available)
                     </span>
                     <span className="switch">
                       <input
@@ -373,7 +380,7 @@ export default function CartDrawer() {
                     </span>
                   </label>
                 )}
-                {checkoutView && walletApplied > 0 && (
+                {walletApplied > 0 && (
                   <div className="cart-line">
                     <span>Wallet Applied</span>
                     <span className="em">− {inr(walletApplied)}</span>
