@@ -1163,3 +1163,80 @@ textarea { resize: vertical; min-height: 74px; }
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
+/* ===== DARK MODE POLISH FOR ADMIN, BADGES & CARDS ===== */
+[data-theme="dark"] .seller-box,
+.dark .seller-box {
+  background: var(--bg, #121619) !important;
+  border-color: var(--line, #262d33) !important;
+  color: var(--ink, #f3f4f6) !important;
+}
+
+[data-theme="dark"] .seller-box .avatar,
+.dark .seller-box .avatar {
+  background: var(--emerald-soft, rgba(16, 185, 129, 0.14)) !important;
+  color: var(--emerald, #34d399) !important;
+  border: 1px solid var(--emerald, #10b981) !important;
+}
+
+/* Admin 5-Tab Switcher Bar */
+[data-theme="dark"] .tabs,
+[data-theme="dark"] .admin-tabs,
+[data-theme="dark"] .tab-bar,
+.dark .tabs,
+.dark .admin-tabs,
+.dark .tab-bar {
+  background: var(--surface, #161b20) !important;
+  border: 1px solid var(--line, #262d33) !important;
+}
+
+[data-theme="dark"] .tabs button,
+[data-theme="dark"] .admin-tabs button,
+[data-theme="dark"] .tab-bar button,
+.dark .tabs button,
+.dark .admin-tabs button,
+.dark .tab-bar button {
+  color: var(--ink-soft, #9ca3af) !important;
+}
+
+[data-theme="dark"] .tabs button.active,
+[data-theme="dark"] .admin-tabs button.active,
+[data-theme="dark"] .tab-bar button.active,
+.dark .tabs button.active,
+.dark .admin-tabs button.active,
+.dark .tab-bar button.active {
+  background: var(--emerald-deep, #065f46) !important;
+  color: #ffffff !important;
+}
+
+/* Active White Pills & Delivered Button Readability */
+[data-theme="dark"] .pill.active,
+[data-theme="dark"] .chip-btn.active,
+.dark .pill.active,
+.dark .chip-btn.active {
+  background: var(--emerald, #10b981) !important;
+  color: #06281e !important;
+  border-color: var(--emerald, #10b981) !important;
+  font-weight: 700;
+}
+
+/* Neutral / Sold / Hidden Badges in Dark Mode */
+[data-theme="dark"] .chip:not(.emerald),
+[data-theme="dark"] .sr-badge.rejected,
+[data-theme="dark"] .sr-badge.hold,
+.dark .chip:not(.emerald),
+.dark .sr-badge.rejected,
+.dark .sr-badge.hold {
+  background: #232a31 !important;
+  color: #d1d5db !important;
+  border-color: #323b44 !important;
+}
+
+/* Offer & Notice Boxes in Dark Mode */
+[data-theme="dark"] .offer-box,
+[data-theme="dark"] .offer-editor,
+.dark .offer-box,
+.dark .offer-editor {
+  background: var(--bg, #121619) !important;
+  border-color: var(--line, #262d33) !important;
+  color: var(--ink, #f3f4f6) !important;
+}
