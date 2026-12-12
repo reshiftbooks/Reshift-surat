@@ -1240,13 +1240,13 @@ textarea { resize: vertical; min-height: 74px; }
   border-color: var(--line, #262d33) !important;
   color: var(--ink, #f3f4f6) !important;
 }
-/* Sold Badge in Inventory Table (Dark Mode) */
-[data-theme="dark"] .status-sold,
-[data-theme="dark"] .badge-sold,
-[data-theme="dark"] td span[class*="sold"],
-.dark .status-sold,
-.dark .badge-sold,
-.dark td span[class*="sold"] {
+/* Admin Inventory Table - Sold Badge Dark Mode Fix */
+[data-theme="dark"] table td span:not(.emerald),
+[data-theme="dark"] .inv-table td span:not(.emerald),
+[data-theme="dark"] .inv-status.sold,
+.dark table td span:not(.emerald),
+.dark .inv-table td span:not(.emerald),
+.dark .inv-status.sold {
   background: #232a31 !important;
   color: #e5e7eb !important;
   border: 1px solid #374151 !important;
