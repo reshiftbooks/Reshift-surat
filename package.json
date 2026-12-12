@@ -1,11 +1,11 @@
 {
-  "name": "reshift",
-  "version": "1.0.0",
+  "name": "reshift-surat",
+  "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -H 0.0.0.0 -p 3000",
+    "dev": "next dev",
     "build": "next build",
-    "start": "next start -H 0.0.0.0 -p 3000"
+    "start": "next start"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.47.10",
