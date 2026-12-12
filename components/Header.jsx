@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { inr } from "@/lib/constants";
 import { useApp } from "@/lib/AppContext";
-import { WalletIcon, SearchIcon, CartIcon, SunIcon, MoonIcon, HeartIcon, CloseIcon } from "./Icons";
+import { WalletIcon, SearchIcon, CartIcon, HeartIcon, CloseIcon } from "./Icons";
 import WishlistDrawer from "./WishlistDrawer";
 import AnnouncementsDrawer from "./AnnouncementsDrawer";
 
@@ -20,7 +20,7 @@ const NAV = [
 export default function Header() {
   const router = useRouter();
   const pathname = usePathname();
-  const { walletBalance, cart, setCartOpen, wishlist, isAdmin, theme, toggleTheme } = useApp();
+  const { walletBalance, cart, setCartOpen, wishlist, isAdmin } = useApp();
   const [wishOpen, setWishOpen] = useState(false);
   const [annOpen, setAnnOpen] = useState(false);
   const [hasUnreadAnn, setHasUnreadAnn] = useState(false);
@@ -78,7 +78,7 @@ export default function Header() {
 
   return (
     <>
-      <header className="header">
+      <header className="header" style={{ maxWidth: "100vw", overflowX: "hidden" }}>
         {banner && (
           <div
             style={{
@@ -182,15 +182,6 @@ export default function Header() {
                 }}
               />
             )}
-          </button>
-
-          <button
-            className="icon-btn theme-toggle"
-            onClick={toggleTheme}
-            aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-            title={theme === "dark" ? "Light theme" : "Dark theme"}
-          >
-            {theme === "dark" ? <SunIcon size={19} /> : <MoonIcon size={19} />}
           </button>
 
           <button className="icon-btn" onClick={triggerSearch} aria-label="Search books">
