@@ -11,7 +11,7 @@ import { AlertIcon, SearchIcon, HeartIcon } from "@/components/Icons";
 
 export default function BrowsePage() {
   const searchRef = useRef(null);
-  const { pushToast, wishlistIds, session, requireAuth } = useApp();
+  const { wishlistIds, session, requireAuth } = useApp();
 
   const [books, setBooks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -57,10 +57,8 @@ export default function BrowsePage() {
     } else if (category === "Saved") {
       list = list.filter((b) => wishlistIds.has(b.id));
     } else if (category === "Recently Sold") {
-      // buyers-only view of sold titles, most recent sales first
       list = list.filter(isSold);
     } else {
-      // default catalog: only ready-to-buy, available copies
       list = list.filter((b) => !isSold(b));
       if (category !== "All Books") {
         list = list.filter(
@@ -85,7 +83,6 @@ export default function BrowsePage() {
         (a, b) => discountPct(b.printed_mrp, b.selling_price) - discountPct(a.printed_mrp, a.selling_price)
       );
     } else {
-      // Newest First — sold view ranks by sale recency, catalog by creation
       const ts = (b) => new Date(b.updated_at || b.created_at || 0).getTime();
       if (category === "Recently Sold") {
         sorted.sort((a, b) => ts(b) - ts(a));
@@ -96,43 +93,37 @@ export default function BrowsePage() {
     return sorted;
   }, [books, query, category, language, sort, wishlistIds]);
 
-  const filterNote =
-    (category === "Recently Sold"
-      ? " · recently sold"
-      : category !== "All Books" && category !== "Bestsellers" && category !== "Saved"
-        ? ` in ${category}`
-        : category === "Bestsellers"
-          ? " in Bestsellers"
-          : "") +
-    (language !== "All Languages" ? ` · ${language}` : "") +
-    (sort === "price_asc" ? " · price low→high"
-      : sort === "discount" ? " · top discounts" : "") +
-    (query ? ` for "${query}"` : "");
+  const hasActiveFilters =
+    query.trim() !== "" || category !== "All Books" || language !== "All Languages";
 
   return (
     <main className="page">
-      {/* hero strip */}
-      <div className="fade-in" style={{ marginBottom: 16 }}>
-        <div className="eyebrow">Curated Pre-loved Books · Surat</div>
-        <h1 className="page-title">Read more. Spend less.</h1>
-        <p className="page-sub" style={{ marginBottom: 12 }}>
-          Hand-inspected copies of the books everyone is talking about — up to 65% below printed MRP.
-        </p>
+      {/* Crisp Compact Storefront Header */}
+      <div className="hero-compact fade-in">
+        <div>
+          <div className="eyebrow">Surat · Pre-Loved Books</div>
+          <h1 className="page-title">Read more. Spend less.</h1>
+        </div>
+        {!loading && !loadError && (
+          <span className="count-pill">
+            {filtered.length} {filtered.length === 1 ? "copy" : "copies"}
+          </span>
+        )}
       </div>
 
-      {/* discovery controls */}
+      {/* Discovery Controls */}
       <div className="search-bar" ref={searchRef} id="catalog-search">
         <SearchIcon size={18} />
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search by title or author — any language…"
+          placeholder="Search title or author…"
           aria-label="Search books by title or author"
         />
         {query && (
           <button
             onClick={() => setQuery("")}
-            style={{ border: "none", background: "none", color: "var(--muted)", cursor: "pointer", fontSize: 13, fontWeight: 600 }}
+            style={{ border: "none", background: "none", color: "var(--muted)", cursor: "pointer", fontSize: 12.5, fontWeight: 650 }}
           >
             Clear
           </button>
@@ -153,7 +144,6 @@ export default function BrowsePage() {
         ))}
       </div>
 
-      {/* language filter + sort strip */}
       <div className="filter-row">
         <div className="lang-strip" role="tablist" aria-label="Languages">
           {["All Languages", ...LANGUAGES].map((l) => (
@@ -177,21 +167,17 @@ export default function BrowsePage() {
         </label>
       </div>
 
-      {/* catalog */}
+      {/* Catalog Grid */}
       <div className="mt-14">
         {loading ? (
           <BookSkeletonGrid count={6} />
         ) : loadError ? (
           <div className="empty panel">
             <div className="empty-icon"><AlertIcon size={24} /></div>
-            <div className="empty-title">Could not load the catalog</div>
-            <p>
-              {/relation|schema|does not exist/i.test(loadError)
-                ? "The database is not set up yet. Run the ReShift SQL setup script in your Supabase SQL Editor, then try again."
-                : loadError}
-            </p>
+            <div className="empty-title">Could not load catalog</div>
+            <p>{loadError}</p>
             <button className="btn btn-primary btn-sm mt-14" onClick={fetchBooks}>
-              Try Again
+              Retry
             </button>
           </div>
         ) : filtered.length === 0 ? (
@@ -201,49 +187,39 @@ export default function BrowsePage() {
             </div>
             {category === "Saved" && !session ? (
               <>
-                <div className="empty-title">Sign in to see your saved books</div>
-                <p>Tap the heart on any book to build your wishlist.</p>
+                <div className="empty-title">Sign in for Saved Books</div>
+                <p>Save any copy to build your reading wishlist.</p>
                 <button className="btn btn-primary btn-sm mt-14" onClick={() => requireAuth("signup")}>
-                  Sign In / Sign Up
+                  Sign In
                 </button>
               </>
             ) : (
               <>
                 <div className="empty-title">
                   {category === "Saved"
-                    ? "No saved books yet"
+                    ? "No saved books"
                     : category === "Recently Sold"
-                      ? "Nothing sold yet"
-                      : "No books match your filters"}
+                      ? "No sold books yet"
+                      : "No matching books"}
                 </div>
-                <p>
-                  {category === "Saved"
-                    ? "Tap the heart on any book to save it for later."
-                    : category === "Recently Sold"
-                      ? "Copies sold on ReShift will show up here with a notify option."
-                      : "Try a different search term, category, or language."}
-                </p>
-                <button
-                  className="btn btn-ghost btn-sm mt-14"
-                  onClick={() => { setQuery(""); setCategory("All Books"); setLanguage("All Languages"); }}
-                >
-                  Reset Filters
-                </button>
+                <p>Try clearing filters or searching another title.</p>
+                {hasActiveFilters && (
+                  <button
+                    className="btn btn-ghost btn-sm mt-14"
+                    onClick={() => { setQuery(""); setCategory("All Books"); setLanguage("All Languages"); }}
+                  >
+                    Reset Filters
+                  </button>
+                )}
               </>
             )}
           </div>
         ) : (
-          <>
-            <p className="page-sub" style={{ marginBottom: 10 }}>
-              Showing {filtered.length} {filtered.length === 1 ? "book" : "books"}
-              {filterNote}
-            </p>
-            <div className="book-grid fade-in">
-              {filtered.map((b) => (
-                <BookCard key={b.id} book={b} onOpen={setSelected} />
-              ))}
-            </div>
-          </>
+          <div className="book-grid fade-in">
+            {filtered.map((b) => (
+              <BookCard key={b.id} book={b} onOpen={setSelected} />
+            ))}
+          </div>
         )}
       </div>
 
