@@ -1273,3 +1273,83 @@ html[data-theme="dark"] .req-notes,
 .dark .req-notes {
   background: #1d222b;
 }
+/* ============================================================================
+   DARK MODE COMPLETE POLISH — Modals, Drawers & Sell Page
+   ============================================================================ */
+
+/* 1. BookSheet Modal ("YOUR SAVINGS, ITEMIZED" card) */
+[data-theme="dark"] .savings-box,
+.dark .savings-box,
+[data-theme="dark"] .sheet-savings,
+.dark .sheet-savings,
+[data-theme="dark"] .modal-sheet [style*="linear-gradient"],
+.dark .modal-sheet [style*="linear-gradient"] {
+  background: linear-gradient(135deg, #13221c 0%, #161b20 100%) !important;
+  border: 1px solid #263830 !important;
+  color: #f3f4f6 !important;
+}
+
+[data-theme="dark"] .savings-box *,
+.dark .savings-box *,
+[data-theme="dark"] .sheet-savings *,
+.dark .sheet-savings * {
+  color: #e5e7eb;
+}
+
+/* 2. Side Drawers (Wishlist, Cart, Announcements) */
+[data-theme="dark"] .drawer-panel,
+.dark .drawer-panel,
+[data-theme="dark"] .cart-drawer,
+.dark .cart-drawer,
+[data-theme="dark"] .wishlist-drawer,
+.dark .wishlist-drawer,
+[data-theme="dark"] .drawer-body,
+.dark .drawer-body,
+[data-theme="dark"] .drawer-header,
+.dark .drawer-header,
+[data-theme="dark"] .drawer-footer,
+.dark .drawer-footer {
+  background-color: #161b20 !important;
+  color: #f3f4f6 !important;
+  border-color: #262d33 !important;
+}
+
+[data-theme="dark"] .drawer-panel h2,
+[data-theme="dark"] .drawer-panel h3,
+[data-theme="dark"] .drawer-panel h4,
+[data-theme="dark"] .drawer-item-title,
+.dark .drawer-item-title {
+  color: #f9fafb !important;
+}
+
+[data-theme="dark"] .drawer-item,
+.dark .drawer-item {
+  background-color: #121619 !important;
+  border-color: #262d33 !important;
+}
+
+/* 3. Sell Books Page (Tabs & Buyback Banner) */
+[data-theme="dark"] .sell-tabs,
+.dark .sell-tabs,
+[data-theme="dark"] .sell-mode-tabs,
+.dark .sell-mode-tabs {
+  background-color: #161b20 !important;
+  border: 1px solid #262d33 !important;
+}
+
+[data-theme="dark"] .sell-tab.active,
+.dark .sell-tab.active,
+[data-theme="dark"] .sell-mode-tab.active,
+.dark .sell-mode-tab.active {
+  background-color: #065f46 !important;
+  color: #ffffff !important;
+}
+
+[data-theme="dark"] .buyback-banner,
+.dark .buyback-banner,
+[data-theme="dark"] .buyback-notice,
+.dark .buyback-notice {
+  background-color: #0d261e !important;
+  border-color: #154736 !important;
+  color: #a7f3d0 !important;
+}
