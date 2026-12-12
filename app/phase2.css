@@ -1173,3 +1173,37 @@ html[data-theme="dark"] .badge-cond.fair,
 html[data-theme="dark"] .chip.neutral { background: #232932; border-color: #3f4854; color: #aab1bd; }
 html[data-theme="dark"] .min-order-bar { background: #3f3417; }
 html[data-theme="dark"] .min-order-text { color: #fbbf24; }
+/* ---- BookSheet savings card: dark emerald surface (matches .calc-box) ---- */
+html[data-theme="dark"] .savings-card {
+  background: rgba(16, 185, 129, 0.14) !important;
+  border-color: #1e5c4a !important;
+}
+html[data-theme="dark"] .savings-card .savings-title { color: #34d399 !important; }
+html[data-theme="dark"] .savings-card .savings-row { color: #d3d7de !important; }
+html[data-theme="dark"] .savings-card .savings-row.total {
+  border-top-color: #1e5c4a !important;
+  color: #f0f2f6 !important;
+}
+html[data-theme="dark"] .savings-card .save-val { color: #34d399 !important; }
+
+/* ---- Side Drawers (Wishlist, Cart, Announcements) ---- */
+html[data-theme="dark"] .drawer,
+html[data-theme="dark"] .drawer-panel,
+html[data-theme="dark"] .side-drawer,
+html[data-theme="dark"] [class*="drawer"] {
+  background: #171a20 !important;
+  color: #f0f2f6 !important;
+  border-color: #2a2f38 !important;
+}
+
+/* ---- Notice banners & Admin Sell Requests contrast ---- */
+html[data-theme="dark"] .notice {
+  background: #2b2210 !important;
+  border-color: #6b5416 !important;
+  color: #fbbf24 !important;
+}
+html[data-theme="dark"] .buyback-notice {
+  background: #0c2a22 !important;
+  border-color: #1e5c4a !important;
+  color: #6ee7b7 !important;
+}
