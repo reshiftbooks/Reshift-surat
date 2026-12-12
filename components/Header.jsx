@@ -40,9 +40,9 @@ export default function Header() {
           return startOk && endOk;
         });
         if (!latest) return;
-        const key = `reshift_banner_views_${latest.id}`;
+        const key = `reshift_bnr_v2_${latest.id}`;
         const views = Number(localStorage.getItem(key) || 0);
-        if (views < 2) {
+        if (views < 3) {
           localStorage.setItem(key, String(views + 1));
           setBanner(latest);
         }
@@ -51,7 +51,7 @@ export default function Header() {
 
   const dismissBanner = () => {
     if (banner) {
-      localStorage.setItem(`reshift_banner_views_${banner.id}`, "99");
+      localStorage.setItem(`reshift_bnr_v2_${banner.id}`, "99");
       setBanner(null);
     }
   };
@@ -77,60 +77,61 @@ export default function Header() {
 
   return (
     <>
-      {banner && (
-        <div
-          style={{
-            background: "var(--emerald-deep, #065f46)",
-            color: "#ffffff",
-            fontSize: 12.5,
-            padding: "7px 14px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 10,
-          }}
-        >
-          <button
-            type="button"
-            onClick={openBannerDetails}
+      <header className="header">
+        {banner && (
+          <div
             style={{
-              background: "none",
-              border: "none",
+              background: "var(--emerald-deep, #065f46)",
               color: "#ffffff",
-              padding: 0,
-              cursor: "pointer",
-              textAlign: "left",
-              lineHeight: 1.35,
-            }}
-          >
-            <strong style={{ marginRight: 6 }}>🎉 {banner.tag}:</strong>
-            <span>{banner.title}</span>
-            <span style={{ textDecoration: "underline", marginLeft: 8, fontWeight: 600 }}>View</span>
-          </button>
-          <button
-            type="button"
-            onClick={dismissBanner}
-            aria-label="Close announcement banner"
-            style={{
-              background: "rgba(255,255,255,0.16)",
-              border: "none",
-              color: "#ffffff",
-              width: 22,
-              height: 22,
-              borderRadius: "50%",
+              fontSize: 12.5,
+              padding: "7px 14px",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              cursor: "pointer",
-              flexShrink: 0,
+              gap: 10,
+              width: "100%",
             }}
           >
-            <CloseIcon size={13} />
-          </button>
-        </div>
-      )}
+            <button
+              type="button"
+              onClick={openBannerDetails}
+              style={{
+                background: "none",
+                border: "none",
+                color: "#ffffff",
+                padding: 0,
+                cursor: "pointer",
+                textAlign: "left",
+                lineHeight: 1.35,
+              }}
+            >
+              <strong style={{ marginRight: 6 }}>🎉 {banner.tag}:</strong>
+              <span>{banner.title}</span>
+              <span style={{ textDecoration: "underline", marginLeft: 8, fontWeight: 600 }}>Details</span>
+            </button>
+            <button
+              type="button"
+              onClick={dismissBanner}
+              aria-label="Close announcement banner"
+              style={{
+                background: "rgba(255,255,255,0.18)",
+                border: "none",
+                color: "#ffffff",
+                width: 22,
+                height: 22,
+                borderRadius: "50%",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                flexShrink: 0,
+              }}
+            >
+              <CloseIcon size={13} />
+            </button>
+          </div>
+        )}
 
-      <header className="header">
         <div className="header-inner">
           <Link href="/" className="wordmark" aria-label="ReShift home">
             ReShift<span className="dot" />
