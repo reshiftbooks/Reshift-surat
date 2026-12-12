@@ -26,20 +26,20 @@ const SUPPORT_WA = "919426570682";
 
 const FAQS = [
   {
-    q: "How fast is delivery in Surat?",
-    a: "All orders are delivered free across Surat within 5–7 working days. We confirm your delivery slot on WhatsApp before arriving.",
+    q: "Delivery timeline in Surat?",
+    a: "Free doorstep delivery across Surat within 5–7 working days. We confirm your slot on WhatsApp beforehand.",
   },
   {
-    q: "How do I pay for my books?",
-    a: "Pay Cash or UPI right at your doorstep upon delivery, or use your ReShift Wallet balance during checkout.",
+    q: "Available payment modes?",
+    a: "Pay via Cash or UPI at delivery, or redeem your ReShift Wallet balance at checkout.",
   },
   {
     q: "How does Resell / Buyback work?",
-    a: "Once your order is Delivered, tap 'Resell' on any book in My Orders to get 15%–20% instant or pickup wallet credit.",
+    a: "Once delivered, open My Orders and tap Resell on any book to earn 15%–20% wallet credit.",
   },
   {
-    q: "Can I cancel an order?",
-    a: "Yes, free cancellation is available right from My Orders within the cancellation window — any wallet balance used is refunded immediately.",
+    q: "Order cancellation policy?",
+    a: "Cancel anytime within the free cancellation window from My Orders — wallet credits refund instantly.",
   },
 ];
 
@@ -48,6 +48,67 @@ export function calcBuybackCredit(sellingPrice, condition = "Good") {
   if (!sp) return 0;
   const pct = condition === "Mint" ? 0.20 : condition === "Good" ? 0.17 : 0.15;
   return Math.max(15, round5(sp * pct));
+}
+
+function AccordionHeader({ icon, title, subtitle, badge, open, onToggle }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      style={{
+        width: "100%",
+        background: "none",
+        border: "none",
+        padding: 0,
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        textAlign: "left",
+        cursor: "pointer",
+        color: "var(--ink)",
+      }}
+    >
+      <div
+        style={{
+          width: 38,
+          height: 38,
+          borderRadius: 10,
+          background: "var(--bg)",
+          border: "1px solid var(--line)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          flexShrink: 0,
+          color: "var(--emerald-deep)",
+        }}
+      >
+        {icon}
+      </div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          <strong style={{ fontSize: 14.5 }}>{title}</strong>
+          {badge}
+        </div>
+        {subtitle && (
+          <div className="meta-line" style={{ marginTop: 2 }}>
+            {subtitle}
+          </div>
+        )}
+      </div>
+      <span
+        style={{
+          fontSize: 12,
+          fontWeight: 700,
+          color: "var(--ink-soft)",
+          padding: "4px 8px",
+          borderRadius: 8,
+          background: "var(--bg)",
+        }}
+      >
+        {open ? "▲" : "▼"}
+      </span>
+    </button>
+  );
 }
 
 export default function ProfilePage() {
@@ -60,7 +121,11 @@ export default function ProfilePage() {
   const [orders, setOrders] = useState(null);
   const [isInstalled, setIsInstalled] = useState(false);
   const [referrals, setReferrals] = useState([]);
+  const [activeSection, setActiveSection] = useState(null); // 'refer' | 'address' | 'orders' | 'support'
   const [openFaq, setOpenFaq] = useState(null);
+
+  const toggleSection = (key) =>
+    setActiveSection((prev) => (prev === key ? null : key));
 
   useEffect(() => {
     const standalone =
@@ -99,12 +164,12 @@ export default function ProfilePage() {
       if (choice.outcome === "accepted") {
         setIsInstalled(true);
         localStorage.setItem("reshift_install_never", "1");
-        pushToast("ReShift App installed on your home screen!", "success");
+        pushToast("ReShift App installed!", "success");
       }
       window.__reshiftInstallPrompt = null;
     } else {
       alert(
-        "To install ReShift App:\n\n1. Tap your browser menu (⋮ on Android/Chrome or Share icon on iPhone)\n2. Select \"Add to Home Screen\" or \"Install App\"\n\nIt takes 2 seconds and works like a native app!"
+        "To add ReShift to your Home Screen:\n\n1. Open browser menu (⋮ on Android or Share on iPhone)\n2. Tap \"Add to Home Screen\" or \"Install App\""
       );
     }
   };
@@ -140,7 +205,7 @@ export default function ProfilePage() {
       pushToast(error.message, "error");
       return;
     }
-    pushToast(`Order ${data} cancelled — wallet refunded and books returned to the catalog`, "success");
+    pushToast(`Order ${data} cancelled — wallet refunded`, "success");
     await reloadOrders();
     await fetchProfile(session.user.id);
   };
@@ -149,16 +214,16 @@ export default function ProfilePage() {
     return (
       <main className="page">
         <div className="eyebrow">Profile</div>
-        <h1 className="page-title">Your reader profile</h1>
-        <p className="page-sub">
-          Manage your details, saved addresses, and wallet — all in one place.
-        </p>
+        <h1 className="page-title">Reader Account</h1>
+        <p className="page-sub">Sign in to manage your orders, saved addresses, and wallet.</p>
         <div className="panel center">
           <div className="empty" style={{ padding: "18px 0" }}>
             <div className="empty-icon"><ProfileIcon size={26} /></div>
-            <div className="empty-title">Sign in to view your profile</div>
-            <p>Your user code and saved address live here.</p>
-            <button className="btn btn-primary mt-14" onClick={() => requireAuth("signup", { type: "navigate", path: "/profile" })}>
+            <div className="empty-title">Sign in to continue</div>
+            <button
+              className="btn btn-primary mt-14"
+              onClick={() => requireAuth("signup", { type: "navigate", path: "/profile" })}
+            >
               Sign In / Sign Up
             </button>
           </div>
@@ -173,24 +238,27 @@ export default function ProfilePage() {
     `REF${(profile?.user_code || "101").replace(/\D/g, "")}`;
   const shareUrl = `https://reshift-surat.vercel.app/?ref=${refCode}`;
   const refEarned = referrals.reduce(
-    (sum, r) => sum + (r.signup_credited ? Number(r.signup_bonus || 15) : 0) + (r.order_credited ? Number(r.order_bonus || 35) : 0),
+    (sum, r) =>
+      sum +
+      (r.signup_credited ? Number(r.signup_bonus || 15) : 0) +
+      (r.order_credited ? Number(r.order_bonus || 35) : 0),
     0
   );
 
   const shareReferral = () => {
     const text =
       `Hey! Buy & sell pre-loved books in Surat at up to 60% off on ReShift 📚\n\n` +
-      `Sign up using my referral code *${refCode}* and get *₹25 instant wallet bonus* on your account:\n${shareUrl}`;
+      `Use my referral code *${refCode}* on signup and get *₹25 instant wallet bonus*:\n${shareUrl}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
   };
 
   const copyRefCode = () => {
     navigator.clipboard?.writeText(refCode);
-    pushToast(`Referral code ${refCode} copied!`, "success");
+    pushToast(`Copied ${refCode}`, "success");
   };
 
   const supportMsg = encodeURIComponent(
-    `Hi ReShift Support! I need help with my account.\nName: ${profile?.full_name || "Reader"}\nUser ID: ${profile?.user_code || "USR-—"}\nQuery: `
+    `Hello ReShift Support,\nName: ${profile?.full_name || "Reader"}\nAccount ID: ${profile?.user_code || "USR-—"}\nHow can we help: `
   );
 
   const set = (k) => (e) => setEditing((a) => ({ ...a, [k]: e.target.value }));
@@ -256,10 +324,10 @@ export default function ProfilePage() {
 
   return (
     <main className="page">
-      <div className="eyebrow">Profile</div>
-      <h1 className="page-title">Account</h1>
-      <p className="page-sub">Details stay private. Buyers and sellers never see each other&apos;s identities.</p>
+      <div className="eyebrow">Account</div>
+      <h1 className="page-title">Profile</h1>
 
+      {/* Reader Identity Card */}
       <div className="panel fade-in">
         <div className="profile-head">
           <div className="avatar">{initial}</div>
@@ -275,335 +343,408 @@ export default function ProfilePage() {
         </div>
       </div>
 
-      {/* Refer & Earn ₹50 Card */}
-      <div
-        className="panel fade-in"
-        style={{
-          background: "var(--emerald-soft)",
-          borderColor: "var(--emerald-line)",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <strong style={{ fontSize: 15 }}>🎁 Refer &amp; Earn ₹50</strong>
-              <span className="chip emerald" style={{ fontSize: 10.5 }}>Wallet Reward</span>
-            </div>
-            <p className="meta-line" style={{ marginTop: 4 }}>
-              Friend gets <strong>₹25</strong> on signup. You get <strong>₹15</strong> when they join + <strong>₹35</strong> when their 1st order is delivered!
+      {/* 1. Refer & Earn (Collapsible) */}
+      <div className="panel">
+        <AccordionHeader
+          icon={<span style={{ fontSize: 18 }}>🎁</span>}
+          title="Refer & Earn ₹50"
+          subtitle={
+            referrals.length > 0
+              ? `${referrals.length} invited · ${inr(refEarned)} earned`
+              : "Invite friends & earn wallet rewards"
+          }
+          badge={<span className="chip emerald" style={{ fontSize: 10.5 }}>₹50 / Friend</span>}
+          open={activeSection === "refer"}
+          onToggle={() => toggleSection("refer")}
+        />
+
+        {activeSection === "refer" && (
+          <div className="fade-in" style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--line)" }}>
+            <p className="meta-line" style={{ marginBottom: 12 }}>
+              Your friend gets <strong>₹25</strong> on signup. You earn <strong>₹15</strong> when they join + <strong>₹35</strong> once their 1st order is delivered.
             </p>
-          </div>
-        </div>
-
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
-            marginTop: 12,
-            padding: "10px 12px",
-            borderRadius: 10,
-            background: "var(--surface)",
-            border: "1px dashed var(--emerald)",
-            flexWrap: "wrap",
-          }}
-        >
-          <div>
-            <div className="muted" style={{ fontSize: 11 }}>Your Referral Code</div>
-            <strong style={{ fontSize: 15, letterSpacing: 0.5 }}>{refCode}</strong>
-          </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={copyRefCode}>
-              Copy Code
-            </button>
-            <button type="button" className="btn btn-emerald btn-sm" onClick={shareReferral}>
-              <ChatIcon size={14} /> Share on WhatsApp
-            </button>
-          </div>
-        </div>
-
-        {referrals.length > 0 && (
-          <div className="meta-line" style={{ marginTop: 10 }}>
-            Invited: <strong>{referrals.length} friend{referrals.length > 1 ? "s" : ""}</strong> · Total Earned: <strong style={{ color: "var(--emerald-deep)" }}>{inr(refEarned)}</strong>
-          </div>
-        )}
-      </div>
-
-      {/* ReShift Mobile App Card */}
-      <div className="panel fade-in">
-        <div style={{ display: "flex", alignItems: "center", gap: 12, justifyContent: "space-between", flexWrap: "wrap" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 12, flex: 1, minWidth: 200 }}>
             <div
               style={{
-                width: 42,
-                height: 42,
-                borderRadius: 12,
-                background: "var(--emerald)",
-                color: "#fff",
                 display: "flex",
                 alignItems: "center",
-                justifyContent: "center",
-                flexShrink: 0,
+                justifyContent: "space-between",
+                gap: 10,
+                padding: "10px 12px",
+                borderRadius: 10,
+                background: "var(--emerald-soft)",
+                border: "1px dashed var(--emerald)",
+                flexWrap: "wrap",
               }}
             >
-              <DownloadIcon size={20} />
-            </div>
-            <div>
-              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                <strong style={{ fontSize: 14.5 }}>ReShift App</strong>
-                <span className="chip emerald" style={{ fontSize: 10.5 }}>Official · Safe &amp; Lite</span>
+              <div>
+                <div className="muted" style={{ fontSize: 11 }}>Your Code</div>
+                <strong style={{ fontSize: 15, letterSpacing: 0.5 }}>{refCode}</strong>
               </div>
-              <div className="meta-line" style={{ marginTop: 3 }}>
-                1-tap home screen access · No Play Store storage needed · Instant order &amp; wallet tracking
-              </div>
-            </div>
-          </div>
-
-          {isInstalled ? (
-            <span className="sr-badge credited" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-              <CheckIcon size={13} /> Installed
-            </span>
-          ) : (
-            <button type="button" className="btn btn-emerald btn-sm" onClick={handleInstallApp}>
-              <DownloadIcon size={15} /> Install App
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Saved Address */}
-      <div className="panel">
-        <h3 className="panel-title">
-          <PinIcon size={16} /> Saved Address
-          {addresses && addresses.length > 0 && (
-            <button
-              className="btn btn-ghost btn-sm"
-              style={{ marginLeft: "auto" }}
-              onClick={() => { setEditing(EMPTY_ADDR); setErrors({}); }}
-            >
-              <PlusIcon size={15} /> Add New
-            </button>
-          )}
-        </h3>
-
-        {addresses === null ? (
-          <PanelSkeleton lines={2} />
-        ) : addresses.length === 0 ? (
-          <div className="empty">
-            <div className="empty-icon"><PinIcon size={24} /></div>
-            <div className="empty-title">No address saved yet</div>
-            <p>Save a delivery address once — it auto-fills in every buying and selling flow.</p>
-            <button
-              className="btn btn-emerald btn-sm mt-14"
-              onClick={() => { setEditing(EMPTY_ADDR); setErrors({}); }}
-            >
-              <PlusIcon size={15} /> Add Address
-            </button>
-          </div>
-        ) : (
-          addresses.map((a) => (
-            <div key={a.id} style={{ display: "flex", gap: 12, alignItems: "flex-start", padding: "10px 0", borderBottom: "1px solid var(--line-soft)" }}>
-              <div className="addr-line" style={{ flex: 1 }}>{addrLine(a)}</div>
-              <div style={{ display: "flex", gap: 6 }}>
-                <button className="mini-btn" aria-label="Edit address" onClick={() => { setEditing({ ...a }); setErrors({}); }}>
-                  <EditIcon size={15} />
+              <div style={{ display: "flex", gap: 8 }}>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={copyRefCode}>
+                  Copy
                 </button>
-                <button className="mini-btn" aria-label="Remove address" onClick={() => deleteAddress(a)}>
-                  <CloseIcon size={15} />
+                <button type="button" className="btn btn-emerald btn-sm" onClick={shareReferral}>
+                  <ChatIcon size={14} /> Share
                 </button>
               </div>
             </div>
-          ))
-        )}
-
-        {editing && (
-          <form onSubmit={saveAddress} noValidate className="fade-in" style={{ marginTop: 16, borderTop: "1px solid var(--line)", paddingTop: 16 }}>
-            <h4 style={{ margin: "0 0 12px", fontSize: 13.5, fontWeight: 700 }}>
-              {editing.id ? "Edit address" : "Add a new address"}
-            </h4>
-            <div className="field">
-              <label htmlFor="ad-house">House / Flat / Shop No.</label>
-              <input id="ad-house" value={editing.house} onChange={set("house")}
-                placeholder="e.g. B-402, Shop 12" className={errors.house ? "err" : ""} />
-              {errors.house && <div className="err-msg">{errors.house}</div>}
-            </div>
-            <div className="field">
-              <label htmlFor="ad-apt">Apartment / Society / Building Name</label>
-              <input id="ad-apt" value={editing.apartment || ""} onChange={set("apartment")}
-                placeholder="e.g. Shivalik Heights" />
-            </div>
-            <div className="field">
-              <label htmlFor="ad-street">Street / Road / Landmark</label>
-              <input id="ad-street" value={editing.street || ""} onChange={set("street")}
-                placeholder="e.g. Near Ram Setu Chowk" />
-            </div>
-            <div className="field-row">
-              <div className="field">
-                <label htmlFor="ad-area">Area / Locality</label>
-                <select id="ad-area" value={editing.area} onChange={set("area")} className={errors.area ? "err" : ""}>
-                  {SURAT_AREAS.map((a) => <option key={a}>{a}</option>)}
-                </select>
-                {errors.area && <div className="err-msg">{errors.area}</div>}
-              </div>
-              <div className="field">
-                <label htmlFor="ad-pin">Pincode</label>
-                <input id="ad-pin" value={editing.pincode} onChange={set("pincode")}
-                  inputMode="numeric" maxLength={6} placeholder="6-digit pincode"
-                  className={errors.pincode ? "err" : ""} />
-                {errors.pincode && <div className="err-msg">{errors.pincode}</div>}
-              </div>
-            </div>
-            <div style={{ display: "flex", gap: 10 }}>
-              <button className="btn btn-emerald" style={{ flex: 1 }} disabled={busy}>
-                {busy ? "Saving…" : editing.id ? "Update Address" : "Save Address"}
-              </button>
-              <button type="button" className="btn btn-ghost" onClick={() => setEditing(null)}>
-                Cancel
-              </button>
-            </div>
-          </form>
+          </div>
         )}
       </div>
 
-      {/* My Orders */}
+      {/* 2. Saved Addresses (Collapsible) */}
       <div className="panel">
-        <h3 className="panel-title"><CartIcon size={16} /> My Orders
-          <span className="chip" style={{ marginLeft: 4 }}>{orders?.length ?? 0}</span>
-        </h3>
-        {orders === null ? (
-          <PanelSkeleton lines={2} />
-        ) : orders.length === 0 ? (
-          <div className="empty">
-            <div className="empty-icon"><CartIcon size={24} /></div>
-            <div className="empty-title">No orders yet</div>
-            <p>Checkout from your cart — free delivery across Surat in 5–7 working days.</p>
-          </div>
-        ) : (
-          orders.map((o) => {
-            const cls =
-              o.status === "Delivered" ? "credited"
-              : o.status === "Out for Delivery" ? "counter"
-              : o.status === "Cancelled" ? "rejected" : "pending";
-            const items = Array.isArray(o.items) ? o.items : [];
-            const age = Date.now() - new Date(o.created_at).getTime();
-            const cancelLeft = CANCEL_WINDOW_MS - age;
-            const cancellable = o.status === "Order Placed" && cancelLeft > 0;
-            const minsLeft = Math.max(0, Math.ceil(cancelLeft / 60000));
-            const couponDiscount = Number(o.coupon_discount || 0);
-            return (
-              <div key={o.id} className="order-card">
-                <div className="listing-head">
-                  <div style={{ minWidth: 0 }}>
-                    <div className="inv-title">Order {o.order_code}</div>
-                    <div className="meta-line">
-                      {new Date(o.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })} · {items.length} book{items.length > 1 ? "s" : ""}
+        <AccordionHeader
+          icon={<PinIcon size={18} />}
+          title="Saved Addresses"
+          subtitle={
+            addresses === null
+              ? "Loading…"
+              : addresses.length === 0
+                ? "Add a Surat address for delivery & pickup"
+                : `${addresses[0].house}, ${addresses[0].area}`
+          }
+          badge={addresses?.length ? <span className="chip">{addresses.length}</span> : null}
+          open={activeSection === "address"}
+          onToggle={() => toggleSection("address")}
+        />
+
+        {activeSection === "address" && (
+          <div className="fade-in" style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--line)" }}>
+            {addresses === null ? (
+              <PanelSkeleton lines={2} />
+            ) : addresses.length === 0 ? (
+              <div className="empty" style={{ padding: "12px 0" }}>
+                <p>No address saved yet.</p>
+                <button
+                  className="btn btn-emerald btn-sm mt-8"
+                  onClick={() => { setEditing(EMPTY_ADDR); setErrors({}); }}
+                >
+                  <PlusIcon size={15} /> Add Address
+                </button>
+              </div>
+            ) : (
+              <>
+                {addresses.map((a) => (
+                  <div
+                    key={a.id}
+                    style={{
+                      display: "flex",
+                      gap: 12,
+                      alignItems: "flex-start",
+                      padding: "10px 0",
+                      borderBottom: "1px solid var(--line-soft)",
+                    }}
+                  >
+                    <div className="addr-line" style={{ flex: 1 }}>{addrLine(a)}</div>
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <button
+                        className="mini-btn"
+                        aria-label="Edit address"
+                        onClick={() => { setEditing({ ...a }); setErrors({}); }}
+                      >
+                        <EditIcon size={15} />
+                      </button>
+                      <button
+                        className="mini-btn"
+                        aria-label="Remove address"
+                        onClick={() => deleteAddress(a)}
+                      >
+                        <CloseIcon size={15} />
+                      </button>
                     </div>
                   </div>
-                  <span className={`sr-badge ${cls}`}>{o.status}</span>
-                </div>
-                {items.map((it, i) => {
-                  const credit = calcBuybackCredit(it.selling_price, it.condition_grade || "Good");
-                  return (
-                    <div className="order-item" key={i}>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div className="order-item-title">{it.title}</div>
-                        <div className="meta-line">{it.author} · {it.language || "English"} · {it.book_code}</div>
-                      </div>
-                      <strong style={{ fontSize: 13 }}>{inr(it.selling_price)}</strong>
-                      {o.status === "Delivered" && (
-                        <button className="btn btn-emerald btn-sm resell-btn" onClick={() => resellBook(it)}>
-                          <SellIcon size={14} /> Resell · Get {inr(credit)} Wallet
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-                <div className="listing-amounts">
-                  <span>Items: <strong>{inr(o.subtotal)}</strong></span>
-                  {couponDiscount > 0 && <span>Coupon: <strong className="em">− {inr(couponDiscount)}</strong></span>}
-                  {o.wallet_applied > 0 && <span>Wallet: <strong className="em">− {inr(o.wallet_applied)}</strong></span>}
-                  <span>Net Payable: <strong style={{ color: "var(--emerald-deep)" }}>{inr(o.payable)}</strong></span>
-                </div>
-                <div className="listing-addr">
-                  <PinIcon size={13} />
-                  <span>
-                    {o.address?.house}{o.address?.area ? `, ${o.address.area}` : ""} · Surat · {DELIVERY_NOTE}
-                  </span>
-                </div>
-                {cancellable && (
-                  <div className="cancel-row">
-                    <div className="muted" style={{ fontSize: 11.5 }}>
-                      Free cancellation — {Math.floor(minsLeft / 60)}h {minsLeft % 60}m left
-                    </div>
-                    <button
-                      className="btn btn-danger-ghost btn-sm"
-                      disabled={busy}
-                      onClick={() => cancelOrder(o)}
-                    >
-                      Cancel Order
-                    </button>
-                  </div>
+                ))}
+                {!editing && (
+                  <button
+                    className="btn btn-ghost btn-sm mt-14"
+                    onClick={() => { setEditing(EMPTY_ADDR); setErrors({}); }}
+                  >
+                    <PlusIcon size={15} /> Add New Address
+                  </button>
                 )}
-              </div>
-            );
-          })
+              </>
+            )}
+
+            {editing && (
+              <form
+                onSubmit={saveAddress}
+                noValidate
+                className="fade-in"
+                style={{ marginTop: 14, borderTop: "1px solid var(--line)", paddingTop: 14 }}
+              >
+                <div className="field">
+                  <label htmlFor="ad-house">House / Flat / Shop No.</label>
+                  <input
+                    id="ad-house"
+                    value={editing.house}
+                    onChange={set("house")}
+                    placeholder="e.g. B-402, Shop 12"
+                    className={errors.house ? "err" : ""}
+                  />
+                  {errors.house && <div className="err-msg">{errors.house}</div>}
+                </div>
+                <div className="field">
+                  <label htmlFor="ad-apt">Apartment / Society / Building</label>
+                  <input
+                    id="ad-apt"
+                    value={editing.apartment || ""}
+                    onChange={set("apartment")}
+                    placeholder="e.g. Shivalik Heights"
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="ad-street">Street / Landmark</label>
+                  <input
+                    id="ad-street"
+                    value={editing.street || ""}
+                    onChange={set("street")}
+                    placeholder="e.g. Near Ram Setu Chowk"
+                  />
+                </div>
+                <div className="field-row">
+                  <div className="field">
+                    <label htmlFor="ad-area">Area / Locality</label>
+                    <select
+                      id="ad-area"
+                      value={editing.area}
+                      onChange={set("area")}
+                      className={errors.area ? "err" : ""}
+                    >
+                      {SURAT_AREAS.map((a) => <option key={a}>{a}</option>)}
+                    </select>
+                    {errors.area && <div className="err-msg">{errors.area}</div>}
+                  </div>
+                  <div className="field">
+                    <label htmlFor="ad-pin">Pincode</label>
+                    <input
+                      id="ad-pin"
+                      value={editing.pincode}
+                      onChange={set("pincode")}
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="6-digit pincode"
+                      className={errors.pincode ? "err" : ""}
+                    />
+                    {errors.pincode && <div className="err-msg">{errors.pincode}</div>}
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 10 }}>
+                  <button className="btn btn-emerald" style={{ flex: 1 }} disabled={busy}>
+                    {busy ? "Saving…" : editing.id ? "Update" : "Save Address"}
+                  </button>
+                  <button type="button" className="btn btn-ghost" onClick={() => setEditing(null)}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
         )}
       </div>
 
-      {/* Help & Support (FAQs + 1-Tap WhatsApp 9426570682) */}
+      {/* 3. My Orders (Collapsible) */}
       <div className="panel">
-        <h3 className="panel-title"><ChatIcon size={16} /> Help &amp; Support</h3>
-        <div style={{ marginBottom: 14 }}>
-          {FAQS.map((f, idx) => (
-            <div key={idx} style={{ borderBottom: "1px solid var(--line-soft)", padding: "10px 0" }}>
-              <button
-                type="button"
-                onClick={() => setOpenFaq(openFaq === idx ? null : idx)}
-                style={{
-                  width: "100%",
-                  background: "none",
-                  border: "none",
-                  padding: 0,
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  textAlign: "left",
-                  fontWeight: 650,
-                  fontSize: 13.5,
-                  color: "var(--ink)",
-                  cursor: "pointer",
-                }}
-              >
-                <span>{f.q}</span>
-                <span style={{ fontSize: 16, marginLeft: 8 }}>{openFaq === idx ? "−" : "+"}</span>
-              </button>
-              {openFaq === idx && (
-                <p className="meta-line" style={{ marginTop: 6, lineHeight: 1.45 }}>{f.a}</p>
-              )}
+        <AccordionHeader
+          icon={<CartIcon size={18} />}
+          title="My Orders"
+          subtitle={
+            orders === null
+              ? "Loading…"
+              : orders.length === 0
+                ? "No orders placed yet"
+                : `Latest: ${orders[0].order_code} (${orders[0].status})`
+          }
+          badge={orders?.length ? <span className="chip">{orders.length}</span> : null}
+          open={activeSection === "orders"}
+          onToggle={() => toggleSection("orders")}
+        />
+
+        {activeSection === "orders" && (
+          <div className="fade-in" style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--line)" }}>
+            {orders === null ? (
+              <PanelSkeleton lines={2} />
+            ) : orders.length === 0 ? (
+              <div className="empty" style={{ padding: "12px 0" }}>
+                <div className="empty-title">No orders yet</div>
+                <p>Free doorstep delivery across Surat in 5–7 working days.</p>
+              </div>
+            ) : (
+              orders.map((o) => {
+                const cls =
+                  o.status === "Delivered"
+                    ? "credited"
+                    : o.status === "Out for Delivery"
+                      ? "counter"
+                      : o.status === "Cancelled"
+                        ? "rejected"
+                        : "pending";
+                const items = Array.isArray(o.items) ? o.items : [];
+                const age = Date.now() - new Date(o.created_at).getTime();
+                const cancelLeft = CANCEL_WINDOW_MS - age;
+                const cancellable = o.status === "Order Placed" && cancelLeft > 0;
+                const minsLeft = Math.max(0, Math.ceil(cancelLeft / 60000));
+                const couponDiscount = Number(o.coupon_discount || 0);
+                return (
+                  <div key={o.id} className="order-card">
+                    <div className="listing-head">
+                      <div style={{ minWidth: 0 }}>
+                        <div className="inv-title">Order {o.order_code}</div>
+                        <div className="meta-line">
+                          {new Date(o.created_at).toLocaleDateString("en-IN", {
+                            day: "numeric",
+                            month: "short",
+                            year: "numeric",
+                          })}{" "}
+                          · {items.length} book{items.length > 1 ? "s" : ""}
+                        </div>
+                      </div>
+                      <span className={`sr-badge ${cls}`}>{o.status}</span>
+                    </div>
+                    {items.map((it, i) => {
+                      const credit = calcBuybackCredit(it.selling_price, it.condition_grade || "Good");
+                      return (
+                        <div className="order-item" key={i}>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div className="order-item-title">{it.title}</div>
+                            <div className="meta-line">
+                              {it.author} · {it.language || "English"} · {it.book_code}
+                            </div>
+                          </div>
+                          <strong style={{ fontSize: 13 }}>{inr(it.selling_price)}</strong>
+                          {o.status === "Delivered" && (
+                            <button
+                              className="btn btn-emerald btn-sm resell-btn"
+                              onClick={() => resellBook(it)}
+                            >
+                              <SellIcon size={14} /> Resell · {inr(credit)}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                    <div className="listing-amounts">
+                      <span>Subtotal: <strong>{inr(o.subtotal)}</strong></span>
+                      {couponDiscount > 0 && (
+                        <span>Coupon: <strong className="em">− {inr(couponDiscount)}</strong></span>
+                      )}
+                      {o.wallet_applied > 0 && (
+                        <span>Wallet: <strong className="em">− {inr(o.wallet_applied)}</strong></span>
+                      )}
+                      <span>
+                        Net Payable:{" "}
+                        <strong style={{ color: "var(--emerald-deep)" }}>{inr(o.payable)}</strong>
+                      </span>
+                    </div>
+                    <div className="listing-addr">
+                      <PinIcon size={13} />
+                      <span>
+                        {o.address?.house}
+                        {o.address?.area ? `, ${o.address.area}` : ""} · Surat · {DELIVERY_NOTE}
+                      </span>
+                    </div>
+                    {cancellable && (
+                      <div className="cancel-row">
+                        <div className="muted" style={{ fontSize: 11.5 }}>
+                          Free cancellation — {Math.floor(minsLeft / 60)}h {minsLeft % 60}m left
+                        </div>
+                        <button
+                          className="btn btn-danger-ghost btn-sm"
+                          disabled={busy}
+                          onClick={() => cancelOrder(o)}
+                        >
+                          Cancel Order
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 4. Help & Support (Collapsible) */}
+      <div className="panel">
+        <AccordionHeader
+          icon={<ChatIcon size={18} />}
+          title="Help & Support"
+          subtitle="FAQs & direct WhatsApp assistance"
+          open={activeSection === "support"}
+          onToggle={() => toggleSection("support")}
+        />
+
+        {activeSection === "support" && (
+          <div className="fade-in" style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--line)" }}>
+            <div style={{ marginBottom: 14 }}>
+              {FAQS.map((f, idx) => (
+                <div key={idx} style={{ borderBottom: "1px solid var(--line-soft)", padding: "9px 0" }}>
+                  <button
+                    type="button"
+                    onClick={() => setOpenFaq(openFaq === idx ? null : idx)}
+                    style={{
+                      width: "100%",
+                      background: "none",
+                      border: "none",
+                      padding: 0,
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      textAlign: "left",
+                      fontWeight: 650,
+                      fontSize: 13.5,
+                      color: "var(--ink)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <span>{f.q}</span>
+                    <span style={{ fontSize: 15, marginLeft: 8 }}>{openFaq === idx ? "−" : "+"}</span>
+                  </button>
+                  {openFaq === idx && (
+                    <p className="meta-line" style={{ marginTop: 6, lineHeight: 1.45 }}>
+                      {f.a}
+                    </p>
+                  )}
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
 
-        <a
-          href={`https://wa.me/${SUPPORT_WA}?text=${supportMsg}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="btn btn-emerald btn-block"
-        >
-          <ChatIcon size={16} /> Chat with ReShift Support on WhatsApp
-        </a>
-        <div className="hint" style={{ textAlign: "center", marginTop: 6 }}>
-          Support WhatsApp: +91 94265 70682 · Replies within a few hours
-        </div>
+            <a
+              href={`https://wa.me/${SUPPORT_WA}?text=${supportMsg}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-emerald btn-block"
+            >
+              <ChatIcon size={16} /> Connect on WhatsApp
+            </a>
+            <div className="hint" style={{ textAlign: "center", marginTop: 6 }}>
+              Dedicated reader support · Typically replies within a few hours
+            </div>
+          </div>
+        )}
       </div>
 
-      <div className="panel">
-        <h3 className="panel-title"><ProfileIcon size={16} /> Account</h3>
-        <button className="btn btn-danger-ghost btn-block" onClick={signOut}>
-          <LogoutIcon size={17} /> Sign Out
-        </button>
-      </div>
+      {/* Compact App Install Row */}
+      {!isInstalled && (
+        <div className="panel" style={{ padding: "12px 16px" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <DownloadIcon size={17} />
+              <span style={{ fontSize: 13.5, fontWeight: 600 }}>Install ReShift App</span>
+            </div>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={handleInstallApp}>
+              Install
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Sign Out */}
+      <button className="btn btn-danger-ghost btn-block mt-14" onClick={signOut}>
+        <LogoutIcon size={17} /> Sign Out
+      </button>
     </main>
   );
 }
