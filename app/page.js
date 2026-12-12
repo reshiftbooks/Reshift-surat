@@ -7,7 +7,7 @@ import { useApp } from "@/lib/AppContext";
 import BookCard from "@/components/BookCard";
 import BookSheet from "@/components/BookSheet";
 import { BookSkeletonGrid } from "@/components/Skeletons";
-import { AlertIcon, SearchIcon, HeartIcon } from "@/components/Icons";
+import { AlertIcon, SearchIcon, HeartIcon, ShieldIcon, WalletIcon } from "@/components/Icons";
 
 export default function BrowsePage() {
   const searchRef = useRef(null);
@@ -98,20 +98,28 @@ export default function BrowsePage() {
 
   return (
     <main className="page">
-      {/* Crisp Compact Storefront Header */}
-      <div className="hero-compact fade-in">
-        <div>
-          <div className="eyebrow">Surat · Pre-Loved Books</div>
-          <h1 className="page-title">Read more. Spend less.</h1>
-        </div>
-        {!loading && !loadError && (
-          <span className="count-pill">
-            {filtered.length} {filtered.length === 1 ? "copy" : "copies"}
+      {/* Spotlight Hero Banner — Instant Startup Vibe */}
+      <section className="hero-banner fade-in">
+        <div className="hero-glow" aria-hidden="true" />
+        <div className="hero-top-row">
+          <span className="hero-kicker">
+            <span className="live-dot" /> SURAT PRE-LOVED STORE
           </span>
-        )}
-      </div>
+          {!loading && !loadError && (
+            <span className="count-pill">
+              {filtered.length} {filtered.length === 1 ? "copy" : "copies"} live
+            </span>
+          )}
+        </div>
+        <h1 className="hero-heading">Read more. Spend half.</h1>
+        <div className="hero-badges">
+          <span className="hero-badge"><ShieldIcon size={13} /> Quality Checked</span>
+          <span className="hero-badge"><WalletIcon size={13} /> Up to 65% Off MRP</span>
+          <span className="hero-badge">Surat Doorstep</span>
+        </div>
+      </section>
 
-      {/* Discovery Controls */}
+      {/* Tactile Search Bar */}
       <div className="search-bar" ref={searchRef} id="catalog-search">
         <SearchIcon size={18} />
         <input
@@ -123,13 +131,14 @@ export default function BrowsePage() {
         {query && (
           <button
             onClick={() => setQuery("")}
-            style={{ border: "none", background: "none", color: "var(--muted)", cursor: "pointer", fontSize: 12.5, fontWeight: 650 }}
+            className="clear-search-btn"
           >
             Clear
           </button>
         )}
       </div>
 
+      {/* Category Pills */}
       <div className="pill-row" role="tablist" aria-label="Categories">
         {CATEGORIES.map((c) => (
           <button
@@ -144,6 +153,7 @@ export default function BrowsePage() {
         ))}
       </div>
 
+      {/* Language + Sort Strip */}
       <div className="filter-row">
         <div className="lang-strip" role="tablist" aria-label="Languages">
           {["All Languages", ...LANGUAGES].map((l) => (
