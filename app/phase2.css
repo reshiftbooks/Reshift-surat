@@ -1281,3 +1281,126 @@ html[data-theme="dark"] [class*="Drawer"] * {
     overflow-x: hidden !important;
   }
 }
+/* ============================================================================
+   CRISP MINIMAL (LIGHT) + DARK LUXURY (DARK) — PRODUCTION UI POLISH
+   ============================================================================ */
+
+/* 1. Crisp Snow Palette (Light Mode — eliminates muddy yellow/beige) */
+:root {
+  --bg: #f8f9fa !important;
+  --card: #ffffff !important;
+  --ink: #0f172a !important;
+  --ink-soft: #334155 !important;
+  --muted: #64748b !important;
+  --faint: #94a3b8 !important;
+  --line: #e2e8f0 !important;
+  --line-soft: #f1f5f9 !important;
+}
+
+/* 2. Deep Obsidian Palette (Dark Luxury Mode) */
+html[data-theme="dark"] {
+  --bg: #090a0f !important;
+  --card: #12151e !important;
+  --ink: #f8fafc !important;
+  --ink-soft: #cbd5e1 !important;
+  --muted: #94a3b8 !important;
+  --faint: #64748b !important;
+  --line: #1e293b !important;
+  --line-soft: #172033 !important;
+}
+
+html[data-theme="dark"] .header {
+  background: rgba(9, 10, 15, 0.86) !important;
+}
+
+html[data-theme="dark"] .bottom-nav {
+  background: rgba(18, 21, 30, 0.94) !important;
+  border-top-color: #1e293b !important;
+}
+
+/* 3. Compact Hero Row */
+.hero-compact {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.hero-compact .page-title {
+  margin: 3px 0 0 !important;
+  font-size: 24px !important;
+  letter-spacing: -0.02em !important;
+}
+
+.count-pill {
+  flex-shrink: 0;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 4. Uncluttered BookCard (Cover stays 100% clean) */
+.book-card {
+  border-radius: 16px !important;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease !important;
+}
+
+.book-card:hover {
+  border-color: var(--emerald-line) !important;
+}
+
+.book-meta-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.badge-cond.inline-cond {
+  position: static !important;
+  padding: 2px 7px !important;
+  font-size: 9.5px !important;
+  font-weight: 750 !important;
+  border-radius: 6px !important;
+  backdrop-filter: none !important;
+}
+
+.book-meta-top .lang-tag {
+  margin-left: 0 !important;
+  padding: 2px 7px !important;
+  font-size: 9.5px !important;
+  border-radius: 6px !important;
+  background: var(--line-soft) !important;
+  border: none !important;
+  color: var(--muted) !important;
+}
+
+html[data-theme="dark"] .book-meta-top .lang-tag {
+  background: #1e293b !important;
+  color: #94a3b8 !important;
+}
+
+.book-card-body {
+  padding: 10px 12px 12px !important;
+}
+
+.book-title {
+  font-size: 13.5px !important;
+  font-weight: 700 !important;
+  min-height: 2.55em !important;
+}
+
+.book-author {
+  font-size: 12px !important;
+}
+
+.price-now {
+  font-size: 15px !important;
+  font-weight: 800 !important;
+}
