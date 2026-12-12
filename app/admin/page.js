@@ -5,15 +5,13 @@ import { useRouter } from "next/navigation";
 import { supabase, STORAGE_BUCKET } from "@/lib/supabase";
 import { BOOK_CATEGORIES, CONDITION_GRADES, BOOK_STATUSES, inr } from "@/lib/constants";
 import { useApp } from "@/lib/AppContext";
-import { PanelSkeleton } from "@/components/Skeletons";
-import { ShieldIcon, PlusIcon, EditIcon, UploadIcon, CloseIcon, SearchIcon } from "@/components/Icons";
+import { PanelSkeleton, BookSkeletonGrid } from "@/components/Skeletons";
+import { ShieldIcon, PlusIcon, EditIcon, UploadIcon, CloseIcon, SearchIcon, SellIcon } from "@/components/Icons";
 import AdminSellRequests from "@/components/AdminSellRequests";
 import AdminOrders from "@/components/AdminOrders";
 import AdminCoupons from "@/components/AdminCoupons";
-import AdminAnnouncements from "@/components/AdminAnnouncements";
 
 const EMPTY_BOOK = {
-  book_code: "",
   title: "",
   author: "",
   category: "Self-Help",
@@ -26,7 +24,7 @@ const EMPTY_BOOK = {
   cover_file: null,
 };
 
-function BookForm({ initial, onSubmit, busy, submitLabel, isEdit = false }) {
+function BookForm({ initial, onSubmit, busy, submitLabel }) {
   const [form, setForm] = useState(initial);
   const [errors, setErrors] = useState({});
 
@@ -55,17 +53,6 @@ function BookForm({ initial, onSubmit, busy, submitLabel, isEdit = false }) {
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); if (validate()) onSubmit(form); }} noValidate>
-      {!isEdit && (
-        <div className="field">
-          <label htmlFor="bf-code">Custom Book Code (Optional — leave blank for auto BK-XXX)</label>
-          <input
-            id="bf-code"
-            value={form.book_code || ""}
-            onChange={(e) => setForm((f) => ({ ...f, book_code: e.target.value.toUpperCase() }))}
-            placeholder="Auto-assigned if left empty"
-          />
-        </div>
-      )}
       <div className="field">
         <label htmlFor="bf-title">Title</label>
         <input id="bf-title" value={form.title} onChange={set("title")} placeholder="e.g. Deep Work" className={errors.title ? "err" : ""} />
@@ -157,6 +144,7 @@ export default function AdminPage() {
   const [pendingCount, setPendingCount] = useState(0);
   const [openOrders, setOpenOrders] = useState(0);
 
+  // guard
   useEffect(() => {
     if (!authReady) return;
     if (!session) {
@@ -229,16 +217,11 @@ export default function AdminPage() {
   };
 
   const addBook = async (form) => {
-    const manualCode = (form.book_code || "").trim().toUpperCase();
-    if (manualCode && (books || []).some((b) => (b.book_code || "").toUpperCase() === manualCode)) {
-      pushToast(`Book code "${manualCode}" already exists! Leave blank for auto unique ID.`, "error");
-      return;
-    }
     setBusy(true);
     try {
       let cover_url = null;
       if (form.cover_file) cover_url = await uploadCover(form.cover_file);
-      const payload = {
+      const { error } = await supabase.from("books").insert({
         title: form.title.trim(),
         author: form.author.trim(),
         category: form.category,
@@ -248,15 +231,9 @@ export default function AdminPage() {
         condition_notes: form.condition_notes.trim() || null,
         status: form.status,
         cover_url,
-      };
-      if (manualCode) payload.book_code = manualCode;
-
-      const { error } = await supabase.from("books").insert(payload);
+      });
       if (error) {
-        pushToast(
-          error.code === "23505" ? "That Book Code already exists!" : error.message,
-          "error"
-        );
+        pushToast(error.message, "error");
         return;
       }
       pushToast("Book added to the catalog", "success");
@@ -350,6 +327,7 @@ export default function AdminPage() {
         ))}
       </div>
 
+      {/* admin tabs */}
       <div className="admin-tabs mt-20 admin-tabs-3" role="tablist" aria-label="Admin sections">
         <button
           role="tab"
@@ -385,14 +363,6 @@ export default function AdminPage() {
         >
           Coupons
         </button>
-        <button
-          role="tab"
-          aria-selected={tab === "announcements"}
-          className={`admin-tab ${tab === "announcements" ? "active" : ""}`}
-          onClick={() => setTab("announcements")}
-        >
-          🔔 Offers
-        </button>
       </div>
 
       {tab === "requests" && (
@@ -407,12 +377,9 @@ export default function AdminPage() {
         <AdminCoupons />
       )}
 
-      {tab === "announcements" && (
-        <AdminAnnouncements />
-      )}
-
       {tab === "inventory" && (
       <>
+      {/* add book */}
       <div className="panel mt-20">
         <h3 className="panel-title">
           <PlusIcon size={16} /> Inventory Manager
@@ -423,11 +390,12 @@ export default function AdminPage() {
 
         {addOpen && (
           <div className="fade-in" style={{ borderTop: "1px solid var(--line)", paddingTop: 16, marginTop: 4, marginBottom: 8 }}>
-            <h4 style={{ margin: "0 0 14px", fontSize: 13.5 }}>Add a new book — unique code is assigned automatically</h4>
+            <h4 style={{ margin: "0 0 14px", fontSize: 13.5 }}>Add a new book — the book code is assigned automatically (BK-{(totalBooks || 0) + 1}+)</h4>
             <BookForm initial={EMPTY_BOOK} onSubmit={addBook} busy={busy} submitLabel="Add to Catalog" />
           </div>
         )}
 
+        {/* search */}
         <div className="search-bar mt-14" style={{ marginBottom: 12 }}>
           <SearchIcon size={17} />
           <input
@@ -501,6 +469,7 @@ export default function AdminPage() {
         )}
       </div>
 
+      {/* edit sheet */}
       {editBook && (
         <div className="overlay open" onClick={() => setEditBook(null)} role="dialog" aria-modal="true" aria-label={`Edit ${editBook.title}`}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
@@ -512,7 +481,6 @@ export default function AdminPage() {
               <div className="eyebrow">{editBook.book_code}</div>
               <h2 className="auth-title">Edit book details</h2>
               <BookForm
-                isEdit
                 initial={{ ...EMPTY_BOOK, ...editBook, printed_mrp: String(editBook.printed_mrp), selling_price: String(editBook.selling_price) }}
                 onSubmit={saveEdit}
                 busy={busy}
