@@ -19,7 +19,7 @@ function fmtDateTime(iso) {
 }
 
 function getScheduleState(item) {
-  if (!item.active) return { label: "○ HIDDEN", bg: "#f3f4f6", color: "#6b7280" };
+  if (!item.active) return { label: "○ HIDDEN", bg: "rgba(148, 163, 184, 0.16)", color: "#94a3b8" };
   const now = Date.now();
   if (item.starts_at && new Date(item.starts_at).getTime() > now) {
     return { label: "🕒 SCHEDULED", bg: "#fef3c7", color: "#b45309" };
