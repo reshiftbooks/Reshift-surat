@@ -7,6 +7,7 @@ import { useApp } from "@/lib/AppContext";
 import { inr } from "@/lib/constants";
 import { WalletIcon, SearchIcon, CartIcon, SunIcon, MoonIcon, HeartIcon } from "./Icons";
 import WishlistDrawer from "./WishlistDrawer";
+import AnnouncementsDrawer from "./AnnouncementsDrawer";
 
 const NAV = [
   { href: "/", label: "Browse" },
@@ -20,6 +21,8 @@ export default function Header() {
   const pathname = usePathname();
   const { walletBalance, cart, setCartOpen, wishlist, isAdmin, theme, toggleTheme } = useApp();
   const [wishOpen, setWishOpen] = useState(false);
+  const [annOpen, setAnnOpen] = useState(false);
+  const [hasUnreadAnn, setHasUnreadAnn] = useState(false);
 
   const onBrowse = pathname === "/";
 
@@ -64,6 +67,32 @@ export default function Header() {
           </button>
 
           <button
+            className="icon-btn"
+            onClick={() => setAnnOpen(true)}
+            aria-label="Offers and updates"
+            title="Offers & Updates"
+            style={{ position: "relative" }}
+          >
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
+            {hasUnreadAnn && (
+              <span
+                style={{
+                  position: "absolute",
+                  top: 6,
+                  right: 6,
+                  width: 8,
+                  height: 8,
+                  borderRadius: "50%",
+                  background: "#ef4444",
+                }}
+              />
+            )}
+          </button>
+
+          <button
             className="icon-btn theme-toggle"
             onClick={toggleTheme}
             aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
@@ -98,6 +127,7 @@ export default function Header() {
       </header>
 
       <WishlistDrawer open={wishOpen} onClose={() => setWishOpen(false)} />
+      <AnnouncementsDrawer open={annOpen} onClose={() => setAnnOpen(false)} onUnreadChange={setHasUnreadAnn} />
     </>
   );
 }
