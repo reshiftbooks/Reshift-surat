@@ -4,6 +4,17 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { CloseIcon } from "./Icons";
 
+function fmtDateTime(iso) {
+  if (!iso) return "";
+  return new Date(iso).toLocaleString("en-IN", {
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+}
+
 export default function AnnouncementsDrawer({ open, onClose, onUnreadChange }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -13,14 +24,21 @@ export default function AnnouncementsDrawer({ open, onClose, onUnreadChange }) {
       .from("announcements")
       .select("*")
       .eq("active", true)
-      .order("created_at", { ascending: false });
-    const list = data || [];
-    setItems(list);
+      .order("starts_at", { ascending: false });
+
+    const now = Date.now();
+    const liveList = (data || []).filter((a) => {
+      const startOk = !a.starts_at || new Date(a.starts_at).getTime() <= now;
+      const endOk = !a.ends_at || new Date(a.ends_at).getTime() > now;
+      return startOk && endOk;
+    });
+
+    setItems(liveList);
     setLoading(false);
 
-    if (list.length > 0) {
+    if (liveList.length > 0) {
       const seenId = localStorage.getItem("reshift_last_seen_ann");
-      onUnreadChange?.(seenId !== list[0].id);
+      onUnreadChange?.(seenId !== liveList[0].id);
     } else {
       onUnreadChange?.(false);
     }
@@ -32,11 +50,19 @@ export default function AnnouncementsDrawer({ open, onClose, onUnreadChange }) {
   }, []);
 
   useEffect(() => {
-    if (open && items.length > 0) {
-      localStorage.setItem("reshift_last_seen_ann", items[0].id);
-      onUnreadChange?.(false);
+    if (open) {
+      load().then(() => {
+        setItems((curr) => {
+          if (curr.length > 0) {
+            localStorage.setItem("reshift_last_seen_ann", curr[0].id);
+            onUnreadChange?.(false);
+          }
+          return curr;
+        });
+      });
     }
-  }, [open, items, onUnreadChange]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   if (!open) return null;
 
@@ -117,14 +143,26 @@ export default function AnnouncementsDrawer({ open, onClose, onUnreadChange }) {
                   marginBottom: 12,
                 }}
               >
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
                   <span className="chip emerald" style={{ fontSize: 10.5 }}>{a.tag || "Update"}</span>
                   <span className="muted" style={{ fontSize: 11 }}>
-                    {new Date(a.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+                    {fmtDateTime(a.starts_at || a.created_at)}
                   </span>
                 </div>
                 <div style={{ fontWeight: 700, fontSize: 14.5, marginBottom: 4 }}>{a.title}</div>
                 <div style={{ fontSize: 13, lineHeight: 1.45, color: "var(--ink-soft)" }}>{a.message}</div>
+                {a.ends_at && (
+                  <div
+                    style={{
+                      marginTop: 8,
+                      fontSize: 11,
+                      fontWeight: 600,
+                      color: "var(--emerald-deep, #065f46)",
+                    }}
+                  >
+                    ⏳ Valid till {fmtDateTime(a.ends_at)}
+                  </div>
+                )}
               </div>
             ))
           )}
