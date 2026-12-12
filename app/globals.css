@@ -1163,91 +1163,65 @@ textarea { resize: vertical; min-height: 74px; }
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
-/* ===== DARK MODE POLISH FOR ADMIN, BADGES & CARDS ===== */
-[data-theme="dark"] .seller-box,
-.dark .seller-box {
-  background: var(--bg, #121619) !important;
-  border-color: var(--line, #262d33) !important;
-  color: var(--ink, #f3f4f6) !important;
+
+/* ============================================================
+   DARK MODE — admin inventory & neutral status badges
+   Light mode untouched · emerald "Available" badge unchanged.
+   Applies to html[data-theme="dark"] (and .dark fallback).
+   ============================================================ */
+
+/* "Sold" status badge in the Inventory Manager table */
+html[data-theme="dark"] .status-toggle.sold,
+.dark .status-toggle.sold {
+  background: #232a31;
+  border-color: #374151;
+  color: #e5e7eb;
+}
+html[data-theme="dark"] .status-toggle.sold:hover,
+.dark .status-toggle.sold:hover {
+  border-color: #4b5563;
+  color: #f9fafb;
 }
 
-[data-theme="dark"] .seller-box .avatar,
-.dark .seller-box .avatar {
-  background: var(--emerald-soft, rgba(16, 185, 129, 0.14)) !important;
-  color: var(--emerald, #34d399) !important;
-  border: 1px solid var(--emerald, #10b981) !important;
-}
-
-/* Admin 5-Tab Switcher Bar */
-[data-theme="dark"] .tabs,
-[data-theme="dark"] .admin-tabs,
-[data-theme="dark"] .tab-bar,
-.dark .tabs,
-.dark .admin-tabs,
-.dark .tab-bar {
-  background: var(--surface, #161b20) !important;
-  border: 1px solid var(--line, #262d33) !important;
-}
-
-[data-theme="dark"] .tabs button,
-[data-theme="dark"] .admin-tabs button,
-[data-theme="dark"] .tab-bar button,
-.dark .tabs button,
-.dark .admin-tabs button,
-.dark .tab-bar button {
-  color: var(--ink-soft, #9ca3af) !important;
-}
-
-[data-theme="dark"] .tabs button.active,
-[data-theme="dark"] .admin-tabs button.active,
-[data-theme="dark"] .tab-bar button.active,
-.dark .tabs button.active,
-.dark .admin-tabs button.active,
-.dark .tab-bar button.active {
-  background: var(--emerald-deep, #065f46) !important;
-  color: #ffffff !important;
-}
-
-/* Active White Pills & Delivered Button Readability */
-[data-theme="dark"] .pill.active,
-[data-theme="dark"] .chip-btn.active,
-.dark .pill.active,
-.dark .chip-btn.active {
-  background: var(--emerald, #10b981) !important;
-  color: #06281e !important;
-  border-color: var(--emerald, #10b981) !important;
-  font-weight: 700;
-}
-
-/* Neutral / Sold / Hidden Badges in Dark Mode */
-[data-theme="dark"] .chip:not(.emerald),
-[data-theme="dark"] .sr-badge.rejected,
-[data-theme="dark"] .sr-badge.hold,
-.dark .chip:not(.emerald),
+/* neutral status badges in the admin console (Rejected / On Hold) */
+html[data-theme="dark"] .sr-badge.rejected,
+html[data-theme="dark"] .sr-badge.hold,
 .dark .sr-badge.rejected,
 .dark .sr-badge.hold {
-  background: #232a31 !important;
-  color: #d1d5db !important;
-  border-color: #323b44 !important;
+  background: #232a31;
+  color: #e5e7eb;
+  border-color: #374151;
 }
 
-/* Offer & Notice Boxes in Dark Mode */
-[data-theme="dark"] .offer-box,
-[data-theme="dark"] .offer-editor,
-.dark .offer-box,
-.dark .offer-editor {
-  background: var(--bg, #121619) !important;
-  border-color: var(--line, #262d33) !important;
-  color: var(--ink, #f3f4f6) !important;
+/* plain chips — any chip that is not emerald or amber */
+html[data-theme="dark"] .chip:not(.emerald):not(.amber),
+.dark .chip:not(.emerald):not(.amber) {
+  background: #232a31;
+  border-color: #374151;
+  color: #d1d5db;
 }
-/* Admin Inventory Table - Sold Badge Dark Mode Fix */
-[data-theme="dark"] table td span:not(.emerald),
-[data-theme="dark"] .inv-table td span:not(.emerald),
-[data-theme="dark"] .inv-status.sold,
-.dark table td span:not(.emerald),
-.dark .inv-table td span:not(.emerald),
-.dark .inv-status.sold {
-  background: #232a31 !important;
-  color: #e5e7eb !important;
-  border: 1px solid #374151 !important;
+
+/* "SOLD" overlay on storefront book cards */
+html[data-theme="dark"] .badge-sold,
+.dark .badge-sold {
+  background: rgba(15, 17, 21, 0.6);
 }
+html[data-theme="dark"] .badge-sold span,
+.dark .badge-sold span {
+  background: #232a31;
+  border: 1px solid #374151;
+  color: #e5e7eb;
+}
+
+/* remaining hardcoded light surfaces (admin + shared shells) */
+html[data-theme="dark"] .empty .empty-icon,
+.dark .empty .empty-icon { background: #1d222b; }
+
+html[data-theme="dark"] .auth-tabs,
+.dark .auth-tabs { background: #1d222b; }
+
+html[data-theme="dark"] .txn-ic.debit,
+.dark .txn-ic.debit { background: #2b1218; }
+
+html[data-theme="dark"] .cover-wrap,
+.dark .cover-wrap { background: linear-gradient(135deg, #1a1e25, #22272f); }
