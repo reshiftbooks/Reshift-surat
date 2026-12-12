@@ -16,8 +16,9 @@ import {
   SellIcon,
   CartIcon,
   DownloadIcon,
-  CheckIcon,
   ChatIcon,
+  SunIcon,
+  MoonIcon,
 } from "@/components/Icons";
 
 const EMPTY_ADDR = { house: "", apartment: "", street: "", area: "Varachha", pincode: "" };
@@ -112,7 +113,7 @@ function AccordionHeader({ icon, title, subtitle, badge, open, onToggle }) {
 }
 
 export default function ProfilePage() {
-  const { session, profile, requireAuth, pushToast, fetchProfile, signOut } = useApp();
+  const { session, profile, isAdmin, theme, toggleTheme, requireAuth, pushToast, fetchProfile, signOut } = useApp();
   const router = useRouter();
   const [addresses, setAddresses] = useState(null);
   const [editing, setEditing] = useState(null);
@@ -121,7 +122,7 @@ export default function ProfilePage() {
   const [orders, setOrders] = useState(null);
   const [isInstalled, setIsInstalled] = useState(false);
   const [referrals, setReferrals] = useState([]);
-  const [activeSection, setActiveSection] = useState(null); // 'refer' | 'address' | 'orders' | 'support'
+  const [activeSection, setActiveSection] = useState(null);
   const [openFaq, setOpenFaq] = useState(null);
 
   const toggleSection = (key) =>
@@ -327,10 +328,19 @@ export default function ProfilePage() {
       <div className="eyebrow">Account</div>
       <h1 className="page-title">Profile</h1>
 
-      {/* Reader Identity Card */}
+      {/* Reader Identity Card (Theme-aware Avatar) */}
       <div className="panel fade-in">
         <div className="profile-head">
-          <div className="avatar">{initial}</div>
+          <div
+            className="avatar"
+            style={{
+              background: "var(--emerald-soft)",
+              color: "var(--emerald)",
+              border: "1.5px solid var(--emerald)",
+            }}
+          >
+            {initial}
+          </div>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontWeight: 700, fontSize: 16.5 }}>{profile?.full_name || "Reader"}</div>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 5, flexWrap: "wrap" }}>
@@ -342,6 +352,37 @@ export default function ProfilePage() {
           </div>
         </div>
       </div>
+
+      {/* Admin Quick Access (Visible on Mobile & Desktop for Admin Only) */}
+      {isAdmin && (
+        <div
+          className="panel"
+          style={{
+            padding: "13px 16px",
+            borderColor: "var(--emerald)",
+            background: "var(--emerald-soft)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <span style={{ fontSize: 18 }}>🛡️</span>
+              <div>
+                <strong style={{ fontSize: 14, display: "block" }}>Admin Dashboard</strong>
+                <span className="muted" style={{ fontSize: 11.5 }}>
+                  Manage books, sell requests, orders &amp; offers
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-emerald btn-sm"
+              onClick={() => router.push("/admin")}
+            >
+              Open Admin
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 1. Refer & Earn (Collapsible) */}
       <div className="panel">
@@ -724,6 +765,21 @@ export default function ProfilePage() {
             </div>
           </div>
         )}
+      </div>
+
+      {/* 5. Appearance (Theme Toggle Moved Here from Header) */}
+      <div className="panel" style={{ padding: "12px 16px" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            {theme === "dark" ? <SunIcon size={17} /> : <MoonIcon size={17} />}
+            <span style={{ fontSize: 13.5, fontWeight: 600 }}>
+              Appearance ({theme === "dark" ? "Dark Mode" : "Light Mode"})
+            </span>
+          </div>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={toggleTheme}>
+            {theme === "dark" ? "Switch to Light" : "Switch to Dark"}
+          </button>
+        </div>
       </div>
 
       {/* Compact App Install Row */}
