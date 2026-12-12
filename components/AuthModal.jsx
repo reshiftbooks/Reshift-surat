@@ -16,10 +16,24 @@ export default function AuthModal() {
 
   const open = !!authModal;
   const [mode, setMode] = useState("signup");
-  const [form, setForm] = useState({ fullName: "", mobile: "", email: "", password: "" });
+  const [form, setForm] = useState({ fullName: "", mobile: "", email: "", password: "", refCode: "" });
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const urlRef = params.get("ref");
+      if (urlRef) {
+        localStorage.setItem("reshift_ref_code", urlRef.toUpperCase());
+        setForm((f) => ({ ...f, refCode: urlRef.toUpperCase() }));
+      } else {
+        const savedRef = localStorage.getItem("reshift_ref_code");
+        if (savedRef) setForm((f) => ({ ...f, refCode: savedRef }));
+      }
+    }
+  }, []);
 
   useEffect(() => {
     if (open) {
@@ -59,11 +73,12 @@ export default function AuthModal() {
     try {
       if (mode === "signup") {
         const mobile = form.mobile.replace(/\s|-/g, "").replace(/^\+?91/, "");
+        const refCode = form.refCode.trim().toUpperCase();
         const { data, error } = await supabase.auth.signUp({
           email: form.email.trim(),
           password: form.password,
           options: {
-            data: { full_name: form.fullName.trim(), mobile },
+            data: { full_name: form.fullName.trim(), mobile, referred_by_code: refCode || null },
           },
         });
         if (error) {
@@ -75,9 +90,20 @@ export default function AuthModal() {
           return;
         }
         if (data?.session) {
+          let refMsg = "";
+          if (refCode) {
+            const { data: refRes } = await supabase.rpc("apply_referral_code", {
+              p_new_user_id: data.user.id,
+              p_ref_code: refCode,
+            });
+            if (refRes?.ok) {
+              refMsg = " ₹25 Welcome Referral Bonus added to your wallet!";
+              localStorage.removeItem("reshift_ref_code");
+            }
+          }
           await fetchProfile(data.user.id);
           setAuthModal(null);
-          pushToast("Welcome to ReShift! Your account is ready.", "success");
+          pushToast(`Welcome to ReShift! Your account is ready.${refMsg}`, "success");
           setTimeout(runPendingAction, 120);
         } else {
           setNotice(
@@ -209,6 +235,18 @@ export default function AuthModal() {
               />
               {errors.password && <div className="err-msg">{errors.password}</div>}
             </div>
+
+            {mode === "signup" && (
+              <div className="field">
+                <label htmlFor="af-ref">Referral Code (Optional — Get ₹25 Bonus)</label>
+                <input
+                  id="af-ref"
+                  value={form.refCode}
+                  onChange={(e) => setForm((f) => ({ ...f, refCode: e.target.value.toUpperCase() }))}
+                  placeholder="e.g. REF101"
+                />
+              </div>
+            )}
 
             {notice && <div className="notice" style={{ marginBottom: 14 }}>{notice}</div>}
 
