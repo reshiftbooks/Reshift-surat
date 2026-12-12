@@ -1207,3 +1207,44 @@ html[data-theme="dark"] .buyback-notice {
   border-color: #1e5c4a !important;
   color: #6ee7b7 !important;
 }
+/* ============================================================================
+   MOBILE HEADER OVERFLOW FIX (ANY WALLET AMOUNT) & DARK DRAWER POLISH
+   ============================================================================ */
+
+@media (max-width: 640px) {
+  .header-inner {
+    padding: 0 10px !important;
+    gap: 6px !important;
+  }
+  .wordmark {
+    font-size: 19px !important;
+  }
+  .wallet-pill {
+    padding: 5px 9px !important;
+    font-size: 12px !important;
+    gap: 5px !important;
+  }
+  .header-inner .icon-btn {
+    width: 33px !important;
+    height: 33px !important;
+    flex-shrink: 0 !important;
+  }
+}
+
+/* Force dark theme on all slide-over drawers including WishlistDrawer */
+html[data-theme="dark"] .drawer,
+html[data-theme="dark"] .drawer-panel,
+html[data-theme="dark"] .side-drawer,
+html[data-theme="dark"] .wishlist-drawer,
+html[data-theme="dark"] [class*="drawer"],
+html[data-theme="dark"] [class*="Drawer"] {
+  background: #171a20 !important;
+  background-color: #171a20 !important;
+  color: #f0f2f6 !important;
+  border-color: #2a2f38 !important;
+}
+
+html[data-theme="dark"] [class*="drawer"] *,
+html[data-theme="dark"] [class*="Drawer"] * {
+  border-color: #2a2f38;
+}
