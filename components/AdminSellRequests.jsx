@@ -187,15 +187,18 @@ function ApprovePublishEditor({ req, onDone }) {
   const [zoom, setZoom] = useState(false);
 
   const [isBuyback, setIsBuyback] = useState(Boolean(req.is_buyback));
+  const [payoutType, setPayoutType] = useState(req.is_buyback ? "wallet" : "cash"); // cash | wallet | split
   const [instantCredit, setInstantCredit] = useState(false);
   const mrpBase = Number(req.verified_mrp || req.printed_mrp || 0);
   const [price, setPrice] = useState(mrpBase ? String(round5(mrpBase * 0.55)) : "");
 
   const defaultBuybackPayout = calcBuybackCredit(Number(price) || mrpBase * 0.55, req.condition_grade);
   const defaultCashPayout = Number(req.payout || calcPayout(mrpBase, req.condition_grade) || 0);
-  const [finalPayout, setFinalPayout] = useState(
-    String(req.is_buyback ? defaultBuybackPayout : defaultCashPayout)
-  );
+  const initialTotal = req.is_buyback ? defaultBuybackPayout : defaultCashPayout;
+
+  const [finalPayout, setFinalPayout] = useState(String(initialTotal));
+  const [splitCash, setSplitCash] = useState(String(Math.floor(initialTotal / 2)));
+  const [splitWallet, setSplitWallet] = useState(String(Math.ceil(initialTotal / 2)));
 
   const [language, setLanguage] = useState(
     LANGUAGES.includes(req.language) ? req.language : "English"
@@ -206,13 +209,27 @@ function ApprovePublishEditor({ req, onDone }) {
     return base.length ? base : ["Self-Help"];
   });
 
-  const toggleMode = (buybackFlag) => {
-    setIsBuyback(buybackFlag);
-    if (!buybackFlag) setInstantCredit(false);
-    if (buybackFlag) {
-      setFinalPayout(String(calcBuybackCredit(Number(price) || mrpBase * 0.55, req.condition_grade)));
+  const handlePayoutModeChange = (mode) => {
+    setPayoutType(mode);
+    if (mode === "wallet") {
+      setIsBuyback(true);
+      const val = calcBuybackCredit(Number(price) || mrpBase * 0.55, req.condition_grade);
+      setFinalPayout(String(val));
+    } else if (mode === "cash") {
+      setIsBuyback(false);
+      setInstantCredit(false);
+      const val = defaultCashPayout || calcPayout(mrpBase, req.condition_grade);
+      setFinalPayout(String(val));
     } else {
-      setFinalPayout(String(defaultCashPayout || calcPayout(mrpBase, req.condition_grade)));
+      // split mode
+      setIsBuyback(false);
+      setInstantCredit(false);
+      const base = Number(finalPayout) || defaultCashPayout || 100;
+      const c = Math.floor(base / 2);
+      const w = base - c;
+      setSplitCash(String(c));
+      setSplitWallet(String(w));
+      setFinalPayout(String(c + w));
     }
   };
 
@@ -254,6 +271,11 @@ function ApprovePublishEditor({ req, onDone }) {
 
   const finalCover = coverChoice === "fetched" && fetchedCover ? fetchedCover : req.photo_front;
 
+  const effectiveTotalPayout =
+    payoutType === "split"
+      ? Number(splitCash || 0) + Number(splitWallet || 0)
+      : Number(finalPayout || 0);
+
   const confirmPublish = async () => {
     if (!finalCover) {
       pushToast("A cover image is required before publishing", "error");
@@ -273,19 +295,33 @@ function ApprovePublishEditor({ req, onDone }) {
       p_language: language,
       p_categories: cats,
       p_is_buyback: isBuyback,
-      p_payout_mode: isBuyback ? "wallet" : "cash",
-      p_final_payout: Number(finalPayout || 0),
+      p_payout_mode: payoutType,
+      p_final_payout: effectiveTotalPayout,
       p_prev_book_code: req.previous_book_code || null,
-      p_instant_credit: isBuyback && instantCredit,
+      p_instant_credit: payoutType === "wallet" && instantCredit,
     });
-    setBusy(false);
+
     if (error) {
+      setBusy(false);
       pushToast(error.message, "error");
       return;
     }
+
+    // Save cash & wallet split breakdown
+    await supabase
+      .from("sell_requests")
+      .update({
+        payout_mode: payoutType,
+        payout: effectiveTotalPayout,
+        payout_cash: payoutType === "cash" ? effectiveTotalPayout : payoutType === "split" ? Number(splitCash || 0) : 0,
+        payout_wallet: payoutType === "wallet" ? effectiveTotalPayout : payoutType === "split" ? Number(splitWallet || 0) : 0,
+      })
+      .eq("id", req.id);
+
+    setBusy(false);
     pushToast(
-      isBuyback && instantCredit
-        ? `Published ${data} & ${inr(finalPayout)} credited instantly to trusted buyer's wallet`
+      payoutType === "wallet" && instantCredit
+        ? `Published ${data} & ${inr(effectiveTotalPayout)} credited instantly to trusted buyer's wallet`
         : `Approved & Live on Catalog as ${data} (Zero-Inventory Mode)`,
       "success"
     );
@@ -297,26 +333,33 @@ function ApprovePublishEditor({ req, onDone }) {
       <h4>Approve &amp; Publish Live to Catalog</h4>
 
       <div className="field">
-        <label>Seller Type &amp; Payout Settlement</label>
+        <label>Payout Settlement Mode</label>
         <div className="reason-chips">
           <button
             type="button"
-            className={`chip-btn ${!isBuyback ? "active" : ""}`}
-            onClick={() => toggleMode(false)}
+            className={`chip-btn ${payoutType === "cash" ? "active" : ""}`}
+            onClick={() => handlePayoutModeChange("cash")}
           >
-            Direct Seller · Cash / UPI at Pickup
+            Cash / UPI at Pickup
           </button>
           <button
             type="button"
-            className={`chip-btn ${isBuyback ? "active" : ""}`}
-            onClick={() => toggleMode(true)}
+            className={`chip-btn ${payoutType === "wallet" ? "active" : ""}`}
+            onClick={() => handlePayoutModeChange("wallet")}
           >
-            ReShift Buyback · 15–20% Wallet Credit
+            ReShift Wallet Credit
+          </button>
+          <button
+            type="button"
+            className={`chip-btn ${payoutType === "split" ? "active" : ""}`}
+            onClick={() => handlePayoutModeChange("split")}
+          >
+            Split (Cash + Wallet)
           </button>
         </div>
       </div>
 
-      {isBuyback && (
+      {payoutType === "wallet" && (
         <div className="field">
           <label>When to Credit Wallet?</label>
           <div className="reason-chips">
@@ -388,21 +431,55 @@ function ApprovePublishEditor({ req, onDone }) {
             <div className="hint">55% of MRP {inr(mrpBase)} ≈ {inr(round5(mrpBase * 0.55))}</div>
           )}
         </div>
-        <div className="field">
-          <label htmlFor={`fp-${req.id}`}>
-            {isBuyback ? "Wallet Credit (₹)" : "Cash/UPI Payout (₹)"}
-          </label>
-          <input
-            id={`fp-${req.id}`}
-            value={finalPayout}
-            onChange={(e) => setFinalPayout(e.target.value.replace(/[^0-9]/g, ""))}
-            inputMode="numeric"
-          />
-          <div className="hint">
-            {isBuyback ? "15%–20% of selling price" : "Hand-to-hand at pickup"}
+
+        {payoutType !== "split" ? (
+          <div className="field">
+            <label htmlFor={`fp-${req.id}`}>
+              {payoutType === "wallet" ? "Wallet Credit (₹)" : "Cash/UPI Payout (₹)"}
+            </label>
+            <input
+              id={`fp-${req.id}`}
+              value={finalPayout}
+              onChange={(e) => setFinalPayout(e.target.value.replace(/[^0-9]/g, ""))}
+              inputMode="numeric"
+            />
+            <div className="hint">
+              {payoutType === "wallet" ? "Credited to ReShift Wallet" : "Hand-to-hand at pickup"}
+            </div>
+          </div>
+        ) : (
+          <div className="field">
+            <label>Total Combined Payout</label>
+            <input value={inr(effectiveTotalPayout)} disabled />
+            <div className="hint">Cash + Wallet combined</div>
+          </div>
+        )}
+      </div>
+
+      {payoutType === "split" && (
+        <div className="field-row">
+          <div className="field">
+            <label htmlFor={`sc-${req.id}`}>Cash / UPI at Pickup (₹)</label>
+            <input
+              id={`sc-${req.id}`}
+              value={splitCash}
+              onChange={(e) => setSplitCash(e.target.value.replace(/[^0-9]/g, ""))}
+              inputMode="numeric"
+              placeholder="e.g. 100"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor={`sw-${req.id}`}>ReShift Wallet Credit (₹)</label>
+            <input
+              id={`sw-${req.id}`}
+              value={splitWallet}
+              onChange={(e) => setSplitWallet(e.target.value.replace(/[^0-9]/g, ""))}
+              inputMode="numeric"
+              placeholder="e.g. 60"
+            />
           </div>
         </div>
-      </div>
+      )}
 
       <div className="field">
         <label>Language</label>
@@ -439,13 +516,15 @@ function ApprovePublishEditor({ req, onDone }) {
       <div className="notice" style={{ marginBottom: 10 }}>
         <span>
           <strong>Zero-Inventory Publish:</strong> Book goes live on Browse Catalog immediately. Payout{" "}
-          <strong>{inr(Number(finalPayout || 0))}</strong>:{" "}
+          <strong>{inr(effectiveTotalPayout)}</strong>:{" "}
           <strong>
-            {isBuyback
-              ? instantCredit
-                ? "Credited Instantly to Wallet (Trusted)"
-                : "Credited to Wallet After Pickup"
-              : "Hand-to-Hand Cash / UPI at Pickup"}
+            {payoutType === "split"
+              ? `${inr(Number(splitCash || 0))} Cash/UPI + ${inr(Number(splitWallet || 0))} Wallet at Pickup`
+              : payoutType === "wallet"
+                ? instantCredit
+                  ? "Credited Instantly to Wallet (Trusted)"
+                  : "Credited to Wallet After Pickup"
+                : "Hand-to-Hand Cash / UPI at Pickup"}
           </strong>.
         </span>
       </div>
@@ -463,7 +542,7 @@ function ApprovePublishEditor({ req, onDone }) {
   );
 }
 
-function RequestCard({ req, seller, address, bookInfo, onRefresh }) {
+function RequestCard({ req, seller, roleLabel, address, bookInfo, onRefresh }) {
   const { pushToast } = useApp();
   const [zoom, setZoom] = useState(null);
   const [openPanel, setOpenPanel] = useState(null);
@@ -534,26 +613,36 @@ function RequestCard({ req, seller, address, bookInfo, onRefresh }) {
     setBusy(true);
     try {
       const alreadyCredited = req.status === "Approved - Wallet Credited";
-      if (req.payout_mode === "wallet" && !alreadyCredited && Number(req.payout) > 0) {
+      const walletAmt =
+        req.payout_mode === "split"
+          ? Number(req.payout_wallet || 0)
+          : req.payout_mode === "wallet"
+            ? Number(req.payout || 0)
+            : 0;
+
+      if (walletAmt > 0 && !alreadyCredited) {
         const { data: prof } = await supabase
           .from("profiles")
           .select("wallet_balance")
           .eq("id", req.user_id)
           .single();
-        const newBal = Number(prof?.wallet_balance || 0) + Number(req.payout);
+        const newBal = Number(prof?.wallet_balance || 0) + walletAmt;
         await supabase
           .from("profiles")
           .update({ wallet_balance: newBal })
           .eq("id", req.user_id);
       }
-      await updateStatus(
-        { status: "Picked Up & Credited" },
-        req.payout_mode === "wallet"
-          ? alreadyCredited
-            ? "Pickup confirmed (wallet was already credited)"
-            : `Picked up & ${inr(req.payout)} credited to seller wallet`
-          : `Picked up & ${inr(req.payout)} settled via Cash/UPI`
-      );
+
+      const msg =
+        req.payout_mode === "split"
+          ? `Picked up! ${inr(req.payout_cash || 0)} Cash/UPI + ${inr(walletAmt)} credited to wallet`
+          : req.payout_mode === "wallet"
+            ? alreadyCredited
+              ? "Pickup confirmed (wallet was already credited)"
+              : `Picked up & ${inr(walletAmt)} credited to seller wallet`
+            : `Picked up & ${inr(req.payout)} settled via Cash/UPI`;
+
+      await updateStatus({ status: "Picked Up & Credited" }, msg);
     } finally {
       setBusy(false);
     }
@@ -618,9 +707,14 @@ function RequestCard({ req, seller, address, bookInfo, onRefresh }) {
             {(seller?.full_name || "U").charAt(0).toUpperCase()}
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               <strong style={{ fontSize: 14 }}>{seller?.full_name || "Unknown seller"}</strong>
               <span className="user-code-badge">{seller?.user_code || "USR-…"}</span>
+              {roleLabel && (
+                <span className="chip emerald" style={{ fontSize: 10.5 }}>
+                  {roleLabel}
+                </span>
+              )}
             </div>
             <div className="meta-line" style={{ marginTop: 2 }}>
               {seller?.mobile ? `+91 ${seller.mobile}` : seller?.email || "No mobile on file"}
@@ -684,7 +778,13 @@ function RequestCard({ req, seller, address, bookInfo, onRefresh }) {
           )}
         </span>
         <span>
-          Payout ({req.payout_mode === "wallet" ? "Wallet" : "Cash/UPI"}):{" "}
+          Payout (
+          {req.payout_mode === "split"
+            ? `${inr(req.payout_cash || 0)} Cash + ${inr(req.payout_wallet || 0)} Wallet`
+            : req.payout_mode === "wallet"
+              ? "Wallet"
+              : "Cash/UPI"}
+          ):{" "}
           <strong style={{ color: "var(--emerald-deep)" }}>{req.payout ? inr(req.payout) : "—"}</strong>
         </span>
         <span>
@@ -767,7 +867,9 @@ function RequestCard({ req, seller, address, bookInfo, onRefresh }) {
             <strong>Live on Catalog</strong> ({bookInfo?.book_code || "Published"}) ·{" "}
             {req.status === "Approved - Wallet Credited"
               ? `${inr(req.payout)} already credited to trusted buyer's wallet. Pick up book during delivery.`
-              : `Settle ${inr(req.payout)} via ${req.payout_mode === "wallet" ? "ReShift Wallet" : "Hand-to-Hand Cash / UPI"} when picked up.`}
+              : req.payout_mode === "split"
+                ? `Settle ${inr(req.payout_cash || 0)} Cash/UPI + ${inr(req.payout_wallet || 0)} ReShift Wallet when picked up.`
+                : `Settle ${inr(req.payout)} via ${req.payout_mode === "wallet" ? "ReShift Wallet" : "Hand-to-Hand Cash / UPI"} when picked up.`}
           </div>
           <div className="action-btn-row" style={{ marginTop: 0 }}>
             <button
@@ -779,9 +881,11 @@ function RequestCard({ req, seller, address, bookInfo, onRefresh }) {
               <CheckIcon size={15} />{" "}
               {req.status === "Approved - Wallet Credited"
                 ? "Confirm Book Picked Up"
-                : req.payout_mode === "wallet"
-                  ? "Mark Picked Up & Credit Wallet"
-                  : "Mark Picked Up (Cash/UPI Paid)"}
+                : req.payout_mode === "split"
+                  ? "Mark Picked Up (Split Cash + Wallet)"
+                  : req.payout_mode === "wallet"
+                    ? "Mark Picked Up & Credit Wallet"
+                    : "Mark Picked Up (Cash/UPI Paid)"}
             </button>
             <button
               type="button"
@@ -864,6 +968,7 @@ function RequestCard({ req, seller, address, bookInfo, onRefresh }) {
 export default function AdminSellRequests({ demoData = null, onCountChange }) {
   const [requests, setRequests] = useState(null);
   const [sellers, setSellers] = useState({});
+  const [rolesMap, setRolesMap] = useState({});
   const [addresses, setAddresses] = useState({});
   const [booksMap, setBooksMap] = useState({});
   const [filter, setFilter] = useState("All");
@@ -887,12 +992,13 @@ export default function AdminSellRequests({ demoData = null, onCountChange }) {
       const ids = [...new Set(reqs.map((r) => r.user_id))];
       const bookIds = reqs.map((r) => r.published_book_id).filter(Boolean);
 
-      const [{ data: profs }, { data: addrs }, { data: bks }] = await Promise.all([
+      const [{ data: profs }, { data: addrs }, { data: bks }, { data: buyerOrds }] = await Promise.all([
         supabase.from("profiles").select("id, user_code, full_name, mobile, email").in("id", ids),
         supabase.from("addresses").select("*").in("user_id", ids),
         bookIds.length
           ? supabase.from("books").select("id, book_code, resell_count, history_log").in("id", bookIds)
           : Promise.resolve({ data: [] }),
+        supabase.from("orders").select("user_id").in("user_id", ids),
       ]);
 
       const sMap = {};
@@ -904,9 +1010,16 @@ export default function AdminSellRequests({ demoData = null, onCountChange }) {
       const bMap = {};
       (bks || []).forEach((b) => (bMap[b.id] = b));
 
+      const buyerSet = new Set((buyerOrds || []).map((o) => o.user_id));
+      const rMap = {};
+      ids.forEach((uid) => {
+        rMap[uid] = buyerSet.has(uid) ? "Buyer & Seller" : "Seller";
+      });
+
       setSellers(sMap);
       setAddresses(aMap);
       setBooksMap(bMap);
+      setRolesMap(rMap);
     }
   };
 
@@ -955,6 +1068,7 @@ export default function AdminSellRequests({ demoData = null, onCountChange }) {
             key={r.id}
             req={r}
             seller={sellers[r.user_id]}
+            roleLabel={rolesMap[r.user_id]}
             address={addresses[r.user_id]}
             bookInfo={booksMap[r.published_book_id]}
             onRefresh={load}
