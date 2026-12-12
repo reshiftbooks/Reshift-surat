@@ -68,25 +68,70 @@ export function AppProvider({ children }) {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 2800);
   }, []);
 
-  // ---- cart persistence ----
-  const loadCart = useCallback(async () => {
-    let ids = [];
+  // ---- cloud + local cart sync helper ----
+  const syncCartIds = useCallback(async (userId, ids) => {
     try {
-      ids = JSON.parse(localStorage.getItem(CART_KEY) || "[]");
-    } catch {
-      ids = [];
-    }
-    if (!ids.length) {
-      setCart([]);
-      return;
-    }
-    const { data } = await supabase
-      .from("books")
-      .select("*")
-      .in("id", ids)
-      .eq("status", "Available");
-    setCart(data || []);
+      localStorage.setItem(CART_KEY, JSON.stringify(ids));
+    } catch {}
+    if (!userId) return;
+    await supabase
+      .from("profiles")
+      .update({ cart_book_ids: ids })
+      .eq("id", userId);
   }, []);
+
+  // ---- cart persistence (syncs across PC & Phone) ----
+  const loadCart = useCallback(
+    async (userId = null) => {
+      let localIds = [];
+      try {
+        localIds = JSON.parse(localStorage.getItem(CART_KEY) || "[]");
+      } catch {
+        localIds = [];
+      }
+
+      let cloudIds = [];
+      if (userId) {
+        const { data: prof } = await supabase
+          .from("profiles")
+          .select("cart_book_ids")
+          .eq("id", userId)
+          .maybeSingle();
+        if (Array.isArray(prof?.cart_book_ids)) {
+          cloudIds = prof.cart_book_ids;
+        }
+      }
+
+      // Use cloud cart as primary source of truth when logged in; merge any offline local items
+      const mergedIds = userId
+        ? Array.from(new Set([...cloudIds, ...localIds]))
+        : localIds;
+
+      if (!mergedIds.length) {
+        setCart([]);
+        return;
+      }
+
+      const { data } = await supabase
+        .from("books")
+        .select("*")
+        .in("id", mergedIds)
+        .eq("status", "Available");
+
+      const validBooks = data || [];
+      setCart(validBooks);
+
+      const cleanIds = validBooks.map((b) => b.id);
+      if (
+        userId &&
+        (cleanIds.length !== cloudIds.length ||
+          cleanIds.some((id, i) => id !== cloudIds[i]))
+      ) {
+        await syncCartIds(userId, cleanIds);
+      }
+    },
+    [syncCartIds]
+  );
 
   const addToCart = useCallback(
     (book) => {
@@ -98,12 +143,15 @@ export function AppProvider({ children }) {
       setCart((prev) => {
         if (prev.some((b) => b.id === book.id)) return prev;
         const next = [...prev, book];
-        localStorage.setItem(CART_KEY, JSON.stringify(next.map((b) => b.id)));
+        syncCartIds(
+          session.user.id,
+          next.map((b) => b.id)
+        );
         return next;
       });
       pushToast(`${book.title} added to cart`, "success");
     },
-    [session, pushToast]
+    [session, pushToast, syncCartIds]
   );
 
   // ---- wishlist ----
@@ -155,21 +203,28 @@ export function AppProvider({ children }) {
     [session, wishlist, pushToast]
   );
 
-  const removeFromCart = useCallback((bookId) => {
-    setCart((prev) => {
-      const next = prev.filter((b) => b.id !== bookId);
-      localStorage.setItem(CART_KEY, JSON.stringify(next.map((b) => b.id)));
-      return next;
-    });
-  }, []);
+  const removeFromCart = useCallback(
+    (bookId) => {
+      setCart((prev) => {
+        const next = prev.filter((b) => b.id !== bookId);
+        syncCartIds(
+          session?.user?.id,
+          next.map((b) => b.id)
+        );
+        return next;
+      });
+    },
+    [session, syncCartIds]
+  );
 
   const clearCart = useCallback(() => {
     setCart([]);
-    localStorage.removeItem(CART_KEY);
-  }, []);
+    syncCartIds(session?.user?.id, []);
+  }, [session, syncCartIds]);
 
   // ---- auth flow ----
   const fetchProfile = useCallback(async (userId) => {
+    if (!userId) return;
     const { data } = await supabase
       .from("profiles")
       .select("*")
@@ -177,6 +232,12 @@ export function AppProvider({ children }) {
       .maybeSingle();
     setProfile(data || null);
   }, []);
+
+  const refreshProfile = useCallback(async () => {
+    if (user?.id) {
+      await fetchProfile(user.id);
+    }
+  }, [user, fetchProfile]);
 
   useEffect(() => {
     let mounted = true;
@@ -187,7 +248,7 @@ export function AppProvider({ children }) {
       setUser(data.session?.user || null);
       if (data.session?.user) {
         await fetchProfile(data.session.user.id);
-        await loadCart();
+        await loadCart(data.session.user.id);
         await loadWishlist();
       }
       setAuthReady(true);
@@ -200,7 +261,7 @@ export function AppProvider({ children }) {
         setUser(newSession?.user || null);
         if (newSession?.user) {
           await fetchProfile(newSession.user.id);
-          await loadCart();
+          await loadCart(newSession.user.id);
           await loadWishlist();
         } else {
           setProfile(null);
@@ -215,6 +276,19 @@ export function AppProvider({ children }) {
       sub?.subscription?.unsubscribe();
     };
   }, [fetchProfile, loadCart, loadWishlist]);
+
+  // Re-sync cart when switching back to browser tab / phone app
+  useEffect(() => {
+    if (!user?.id) return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        loadCart(user.id);
+        fetchProfile(user.id);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [user, loadCart, fetchProfile]);
 
   const requireAuth = useCallback(
     (mode, action = null) => {
@@ -258,6 +332,9 @@ export function AppProvider({ children }) {
     setProfile(null);
     setCart([]);
     setWishlist([]);
+    try {
+      localStorage.removeItem(CART_KEY);
+    } catch {}
     pushToast("Signed out successfully", "success");
   }, [pushToast]);
 
@@ -271,6 +348,7 @@ export function AppProvider({ children }) {
     isAdmin,
     walletBalance,
     fetchProfile,
+    refreshProfile,
     cart,
     cartOpen,
     setCartOpen,
