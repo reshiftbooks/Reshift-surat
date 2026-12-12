@@ -93,28 +93,118 @@ function StatusBadge({ status }) {
   return <span className={`sr-badge ${meta.cls}`}>{status}</span>;
 }
 
+function LiveCameraModal({ title, onCapture, onClose }) {
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const [camErr, setCamErr] = useState("");
+  const [facing, setFacing] = useState("environment");
+
+  useEffect(() => {
+    let active = true;
+    setCamErr("");
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setCamErr("Live camera is not supported in this browser. Please use the Gallery button.");
+      return;
+    }
+
+    navigator.mediaDevices
+      .getUserMedia({ video: { facingMode: { ideal: facing } }, audio: false })
+      .then((stream) => {
+        if (!active) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setCamErr("Camera access was blocked or no camera was detected. Please allow camera permission in browser settings or use Gallery.");
+        }
+      });
+
+    return () => {
+      active = false;
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, [facing]);
+
+  const snap = () => {
+    const v = videoRef.current;
+    if (!v || !v.videoWidth) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = v.videoWidth;
+    canvas.height = v.videoHeight;
+    canvas.getContext("2d").drawImage(v, 0, 0);
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) return;
+        const file = new File([blob], `camera-${Date.now()}.jpg`, { type: "image/jpeg" });
+        streamRef.current?.getTracks().forEach((t) => t.stop());
+        onCapture(file);
+      },
+      "image/jpeg",
+      0.88
+    );
+  };
+
+  return (
+    <div className="overlay open" onClick={onClose} style={{ zIndex: 9999 }} role="dialog" aria-modal="true">
+      <div className="sheet" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460, padding: 18 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+          <strong style={{ fontSize: 15.5 }}>Capture: {title}</strong>
+          <button type="button" className="sheet-close" style={{ position: "static" }} onClick={onClose} aria-label="Close camera">
+            <CloseIcon size={16} />
+          </button>
+        </div>
+
+        {camErr ? (
+          <div className="notice">{camErr}</div>
+        ) : (
+          <>
+            <div style={{ position: "relative", borderRadius: 12, overflow: "hidden", background: "#000" }}>
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                style={{ width: "100%", display: "block", maxHeight: 360, objectFit: "cover" }}
+              />
+            </div>
+            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setFacing((f) => (f === "environment" ? "user" : "environment"))}
+              >
+                Flip Camera
+              </button>
+              <button type="button" className="btn btn-emerald" style={{ flex: 1 }} onClick={snap}>
+                <CameraIcon size={16} /> Click Photo
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function PhotoSlot({ label, caption, Guide, file, onPick, onClear }) {
-  const camRef = useRef(null);
   const galRef = useRef(null);
+  const [openCam, setOpenCam] = useState(false);
 
   return (
     <div className="guide-upload-wrap">
       <div className="upload-zone mini-upload guide-upload" aria-label={`${label} — take photo or upload`}>
-        <input
-          ref={camRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          onChange={onPick}
-          style={{ display: "none" }}
-        />
-        <input
-          ref={galRef}
-          type="file"
-          accept="image/*"
-          onChange={onPick}
-          style={{ display: "none" }}
-        />
+        <input ref={galRef} type="file" accept="image/*" onChange={onPick} style={{ display: "none" }} />
 
         {file ? (
           <>
@@ -128,7 +218,7 @@ function PhotoSlot({ label, caption, Guide, file, onPick, onClear }) {
           </>
         ) : (
           <div
-            onClick={() => camRef.current?.click()}
+            onClick={() => setOpenCam(true)}
             style={{ cursor: "pointer", width: "100%", display: "flex", flexDirection: "column", alignItems: "center" }}
           >
             <Guide />
@@ -157,7 +247,7 @@ function PhotoSlot({ label, caption, Guide, file, onPick, onClear }) {
           type="button"
           className="btn btn-emerald btn-sm"
           style={{ flex: 1, padding: "6px 8px", fontSize: 11.5, display: "flex", alignItems: "center", justifyContent: "center", gap: 4 }}
-          onClick={() => camRef.current?.click()}
+          onClick={() => setOpenCam(true)}
         >
           <CameraIcon size={13} /> Camera
         </button>
@@ -170,6 +260,17 @@ function PhotoSlot({ label, caption, Guide, file, onPick, onClear }) {
           Gallery
         </button>
       </div>
+
+      {openCam && (
+        <LiveCameraModal
+          title={label}
+          onClose={() => setOpenCam(false)}
+          onCapture={(capturedFile) => {
+            onPick({ target: { files: [capturedFile] } });
+            setOpenCam(false);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -851,7 +952,7 @@ export default function SellFlow({ demoRequests = null }) {
         <h3 className="panel-title"><SellIcon size={16} /> Book Details</h3>
 
         {buybackMeta && (
-          <div className="notice mb-14" style={{ background: "var(--emerald-soft)", borderColor: "var(--emerald)" }}>
+          <div className="notice buyback-notice mb-14" style={{ background: "var(--emerald-soft)", borderColor: "var(--emerald)" }}>
             <span>
               <strong>ReShift Buyback ({buybackMeta.book_code}):</strong> Returning a book bought from ReShift earns instant <strong>ReShift Wallet Credit</strong> (15%–20% based on condition) for your next order.
             </span>
