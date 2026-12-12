@@ -1274,82 +1274,112 @@ html[data-theme="dark"] .req-notes,
   background: #1d222b;
 }
 /* ============================================================================
-   DARK MODE COMPLETE POLISH — Modals, Drawers & Sell Page
+   FINAL DARK MODE CONTRAST & COLOR COMBINATION FIX (100% EXACT)
    ============================================================================ */
 
-/* 1. BookSheet Modal ("YOUR SAVINGS, ITEMIZED" card) */
-[data-theme="dark"] .savings-box,
-.dark .savings-box,
-[data-theme="dark"] .sheet-savings,
-.dark .sheet-savings,
-[data-theme="dark"] .modal-sheet [style*="linear-gradient"],
-.dark .modal-sheet [style*="linear-gradient"] {
-  background: linear-gradient(135deg, #13221c 0%, #161b20 100%) !important;
-  border: 1px solid #263830 !important;
-  color: #f3f4f6 !important;
+/* 1. BookSheet Modal — Exact .savings-card fix (fixes white-on-white text) */
+html[data-theme="dark"] .savings-card,
+.dark .savings-card {
+  background: linear-gradient(160deg, #10241c 0%, #161b20 100%) !important;
+  border: 1px solid #244034 !important;
 }
 
-[data-theme="dark"] .savings-box *,
-.dark .savings-box *,
-[data-theme="dark"] .sheet-savings *,
-.dark .sheet-savings * {
-  color: #e5e7eb;
+html[data-theme="dark"] .savings-title,
+.dark .savings-title {
+  color: #34d399 !important;
+}
+
+html[data-theme="dark"] .savings-row,
+.dark .savings-row {
+  color: #d1d5db !important;
+}
+
+html[data-theme="dark"] .savings-row.total,
+.dark .savings-row.total {
+  border-top-color: #244034 !important;
+  color: #f9fafb !important;
+}
+
+html[data-theme="dark"] .savings-row .save-val,
+.dark .savings-row .save-val {
+  color: #34d399 !important;
 }
 
 /* 2. Side Drawers (Wishlist, Cart, Announcements) */
-[data-theme="dark"] .drawer-panel,
-.dark .drawer-panel,
-[data-theme="dark"] .cart-drawer,
-.dark .cart-drawer,
-[data-theme="dark"] .wishlist-drawer,
-.dark .wishlist-drawer,
-[data-theme="dark"] .drawer-body,
-.dark .drawer-body,
-[data-theme="dark"] .drawer-header,
-.dark .drawer-header,
-[data-theme="dark"] .drawer-footer,
-.dark .drawer-footer {
+html[data-theme="dark"] [class*="drawer"],
+.dark [class*="drawer"] {
   background-color: #161b20 !important;
   color: #f3f4f6 !important;
   border-color: #262d33 !important;
 }
 
-[data-theme="dark"] .drawer-panel h2,
-[data-theme="dark"] .drawer-panel h3,
-[data-theme="dark"] .drawer-panel h4,
-[data-theme="dark"] .drawer-item-title,
-.dark .drawer-item-title {
+html[data-theme="dark"] [class*="drawer"] h1,
+html[data-theme="dark"] [class*="drawer"] h2,
+html[data-theme="dark"] [class*="drawer"] h3,
+html[data-theme="dark"] [class*="drawer"] h4,
+html[data-theme="dark"] [class*="drawer"] strong,
+.dark [class*="drawer"] h1,
+.dark [class*="drawer"] h2,
+.dark [class*="drawer"] h3,
+.dark [class*="drawer"] h4,
+.dark [class*="drawer"] strong {
   color: #f9fafb !important;
 }
 
-[data-theme="dark"] .drawer-item,
-.dark .drawer-item {
-  background-color: #121619 !important;
-  border-color: #262d33 !important;
+html[data-theme="dark"] [class*="drawer"] .cart-item,
+html[data-theme="dark"] [class*="drawer"] .wish-item,
+.dark [class*="drawer"] .cart-item,
+.dark [class*="drawer"] .wish-item {
+  border-bottom-color: #262d33 !important;
 }
 
 /* 3. Sell Books Page (Tabs & Buyback Banner) */
-[data-theme="dark"] .sell-tabs,
-.dark .sell-tabs,
-[data-theme="dark"] .sell-mode-tabs,
-.dark .sell-mode-tabs {
+html[data-theme="dark"] .sell-tabs,
+.dark .sell-tabs {
   background-color: #161b20 !important;
   border: 1px solid #262d33 !important;
 }
 
-[data-theme="dark"] .sell-tab.active,
-.dark .sell-tab.active,
-[data-theme="dark"] .sell-mode-tab.active,
-.dark .sell-mode-tab.active {
+html[data-theme="dark"] .sell-tab,
+.dark .sell-tab {
+  color: #9ca3af !important;
+}
+
+html[data-theme="dark"] .sell-tab.active,
+.dark .sell-tab.active {
   background-color: #065f46 !important;
   color: #ffffff !important;
 }
 
-[data-theme="dark"] .buyback-banner,
-.dark .buyback-banner,
-[data-theme="dark"] .buyback-notice,
+html[data-theme="dark"] .buyback-notice,
 .dark .buyback-notice {
-  background-color: #0d261e !important;
-  border-color: #154736 !important;
-  color: #a7f3d0 !important;
+  background: #0d261e !important;
+  border: 1px solid #1b4d3c !important;
+  color: #d1fae5 !important;
+}
+
+html[data-theme="dark"] .buyback-notice strong,
+.dark .buyback-notice strong {
+  color: #34d399 !important;
+}
+
+/* 4. Admin Sell Requests — Crisp High-Contrast Buyback & Warning Colors in Dark Mode */
+html[data-theme="dark"] .notice,
+.dark .notice {
+  background: #231d12 !important;
+  border-color: #4a3818 !important;
+  color: #fcd34d !important;
+}
+
+html[data-theme="dark"] .btn-danger-ghost,
+.dark .btn-danger-ghost {
+  background: rgba(239, 68, 68, 0.14) !important;
+  border-color: rgba(239, 68, 68, 0.35) !important;
+  color: #fca5a5 !important;
+}
+
+html[data-theme="dark"] .btn-danger-ghost:hover,
+.dark .btn-danger-ghost:hover {
+  background: rgba(239, 68, 68, 0.24) !important;
+  color: #fecaca !important;
 }
