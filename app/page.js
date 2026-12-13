@@ -98,23 +98,23 @@ export default function BrowsePage() {
 
   return (
     <main className="page">
-      {/* Spotlight Hero Banner — Instant Startup Vibe */}
+      {/* Spotlight Hero Banner */}
       <section className="hero-banner fade-in">
         <div className="hero-glow" aria-hidden="true" />
         <div className="hero-top-row">
           <span className="hero-kicker">
-            <span className="live-dot" /> SURAT PRE-LOVED STORE
+            <span className="live-dot" /> SURAT · READ &amp; PASS IT ON
           </span>
           {!loading && !loadError && (
             <span className="count-pill">
-              {filtered.length} {filtered.length === 1 ? "copy" : "copies"} live
+              {filtered.length} {filtered.length === 1 ? "book" : "books"} available
             </span>
           )}
         </div>
-        <h1 className="hero-heading">Read more. Spend half.</h1>
+        <h1 className="hero-heading">Don&apos;t let good books gather dust.</h1>
         <div className="hero-badges">
-          <span className="hero-badge"><ShieldIcon size={13} /> Quality Checked</span>
-          <span className="hero-badge"><WalletIcon size={13} /> Up to 65% Off MRP</span>
+          <span className="hero-badge"><WalletIcon size={13} /> Buy at 50% Off</span>
+          <span className="hero-badge"><ShieldIcon size={13} /> Sell Back After Reading</span>
           <span className="hero-badge">Surat Doorstep</span>
         </div>
       </section>
@@ -198,7 +198,7 @@ export default function BrowsePage() {
             {category === "Saved" && !session ? (
               <>
                 <div className="empty-title">Sign in for Saved Books</div>
-                <p>Save any copy to build your reading wishlist.</p>
+                <p>Save any book to build your reading wishlist.</p>
                 <button className="btn btn-primary btn-sm mt-14" onClick={() => requireAuth("signup")}>
                   Sign In
                 </button>
