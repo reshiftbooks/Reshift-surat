@@ -111,7 +111,7 @@ export default function BrowsePage() {
             </span>
           )}
         </div>
-        <h1 className="hero-heading">Don&apos;t let good books gather dust.</h1>
+        <h1 className="hero-heading">Great books deserve a second reader.</h1>
         <div className="hero-badges">
           <span className="hero-badge"><WalletIcon size={13} /> Buy at 50% Off</span>
           <span className="hero-badge"><ShieldIcon size={13} /> Sell Back After Reading</span>
