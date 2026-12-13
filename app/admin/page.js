@@ -328,7 +328,7 @@ export default function AdminPage() {
         ))}
       </div>
 
-      {/* Clean 6-tab Admin Navigation */}
+      {/* 6 Separate Clean Admin Tabs */}
       <div className="admin-tabs mt-20 admin-tabs-3" role="tablist" aria-label="Admin sections">
         <button
           role="tab"
@@ -370,7 +370,7 @@ export default function AdminPage() {
           className={`admin-tab ${tab === "offers" ? "active" : ""}`}
           onClick={() => setTab("offers")}
         >
-          Offers &amp; Banner
+          🔔 Offers
         </button>
         <button
           role="tab"
