@@ -1383,3 +1383,19 @@ html[data-theme="dark"] .btn-danger-ghost:hover,
   background: rgba(239, 68, 68, 0.24) !important;
   color: #fecaca !important;
 }
+/* Admin 6-tab clean single-row scrollable layout */
+.admin-tabs.admin-tabs-3 {
+  display: flex !important;
+  overflow-x: auto !important;
+  gap: 6px !important;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.admin-tabs.admin-tabs-3::-webkit-scrollbar {
+  display: none;
+}
+.admin-tabs.admin-tabs-3 .admin-tab {
+  flex: 0 0 auto !important;
+  white-space: nowrap !important;
+  padding: 10px 14px !important;
+}
