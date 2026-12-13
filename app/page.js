@@ -50,16 +50,18 @@ export default function BrowsePage() {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const isAvailable = (b) => b.status === "Available";
     const isSold = (b) => b.status === "Sold";
+
     let list = books;
     if (category === "Bestsellers") {
-      list = list.filter((b) => b.is_bestseller && !isSold(b));
+      list = list.filter((b) => b.is_bestseller && isAvailable(b));
     } else if (category === "Saved") {
-      list = list.filter((b) => wishlistIds.has(b.id));
+      list = list.filter((b) => wishlistIds.has(b.id) && b.status !== "Unavailable");
     } else if (category === "Recently Sold") {
       list = list.filter(isSold);
     } else {
-      list = list.filter((b) => !isSold(b));
+      list = list.filter(isAvailable);
       if (category !== "All Books") {
         list = list.filter(
           (b) => (b.categories || []).includes(category) || b.category === category
