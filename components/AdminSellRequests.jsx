@@ -56,11 +56,10 @@ function buildWaLink(mobile, text) {
   return `https://api.whatsapp.com/send?phone=91${clean}&text=${encodeURIComponent(text)}`;
 }
 
-// Client-side non-destructive studio framing: keeps the book's actual cover,
-// creases, pen marks, and edges 100% untouched while normalizing lighting and
-// placing it neatly centered on a uniform clean catalog backdrop.
-async function polishCoverClientSide(imageUrl) {
-  return new Promise((resolve, reject) => {
+// Non-destructive studio framing: preserves every mark, fold, and detail on the
+// physical book cover 100% untouched while straightening framing & studio backdrop.
+async function polishCoverAndUpload(imageUrl, requestId) {
+  const blob = await new Promise((resolve, reject) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => {
@@ -72,16 +71,14 @@ async function polishCoverClientSide(imageUrl) {
         canvas.height = H;
         const ctx = canvas.getContext("2d");
 
-        // Clean neutral studio backdrop
         const grad = ctx.createLinearGradient(0, 0, 0, H);
-        grad.addColorStop(0, "#f4f6f5");
-        grad.addColorStop(1, "#e6ebe8");
+        grad.addColorStop(0, "#f5f7f6");
+        grad.addColorStop(1, "#e5ebe8");
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, W, H);
 
-        // Fit original book cover cleanly inside studio frame with soft drop shadow
-        const padX = 54;
-        const padY = 60;
+        const padX = 52;
+        const padY = 58;
         const maxW = W - padX * 2;
         const maxH = H - padY * 2;
         const scale = Math.min(maxW / img.width, maxH / img.height);
@@ -95,17 +92,12 @@ async function polishCoverClientSide(imageUrl) {
         ctx.shadowBlur = 24;
         ctx.shadowOffsetX = 0;
         ctx.shadowOffsetY = 12;
-
-        // Subtle brightness/contrast normalization without altering book details
         ctx.filter = "contrast(1.04) brightness(1.02)";
         ctx.drawImage(img, dx, dy, drawW, drawH);
         ctx.restore();
 
         canvas.toBlob(
-          (blob) => {
-            if (!blob) return reject(new Error("Canvas export failed"));
-            resolve(blob);
-          },
+          (b) => (b ? resolve(b) : reject(new Error("Export failed"))),
           "image/jpeg",
           0.92
         );
@@ -113,9 +105,20 @@ async function polishCoverClientSide(imageUrl) {
         reject(e);
       }
     };
-    img.onerror = () => reject(new Error("Could not load image for studio framing"));
+    img.onerror = () => reject(new Error("Image load failed"));
     img.src = imageUrl;
   });
+
+  // Upload into existing `sell-submissions` bucket so public URL works permanently everywhere
+  const filePath = `catalog-polished/${requestId}-${Date.now()}.jpg`;
+  const { error: upErr } = await supabase.storage
+    .from("sell-submissions")
+    .upload(filePath, blob, { contentType: "image/jpeg", upsert: true });
+
+  if (upErr) throw upErr;
+  const { data: pub } = supabase.storage.from("sell-submissions").getPublicUrl(filePath);
+  if (!pub?.publicUrl) throw new Error("No public URL returned");
+  return pub.publicUrl;
 }
 
 function StatusBadge({ status }) {
@@ -259,7 +262,7 @@ function ApprovePublishEditor({ req, onDone }) {
   const { pushToast } = useApp();
   const [fetchedCover, setFetchedCover] = useState(null);
   const [polishedCover, setPolishedCover] = useState(null);
-  const [coverChoice, setCoverChoice] = useState("seller");
+  const [coverChoice, setCoverChoice] = useState("polished");
   const [fetching, setFetching] = useState(false);
   const [polishing, setPolishing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -279,8 +282,8 @@ function ApprovePublishEditor({ req, onDone }) {
   const initialTotal = req.is_buyback ? defaultBuybackPayout : defaultCashPayout;
 
   const [finalPayout, setFinalPayout] = useState(String(initialTotal));
-  const [splitCash, setSplitCash] = useState(String(Math.floor(initialTotal / 2)));
-  const [splitWallet, setSplitWallet] = useState(String(Math.ceil(initialTotal / 2)));
+  const [splitCash, setSplitCash] = useState(String(defaultCashPayout));
+  const [splitWallet, setSplitWallet] = useState("25");
 
   const [language, setLanguage] = useState(
     LANGUAGES.includes(req.language) ? req.language : "English"
@@ -291,17 +294,43 @@ function ApprovePublishEditor({ req, onDone }) {
     return base.length ? base : ["Self-Help"];
   });
 
+  // Automatically polish seller's front cover as soon as Approve panel opens
+  useEffect(() => {
+    if (!req.photo_front || polishedCover) return;
+    let alive = true;
+    setPolishing(true);
+    polishCoverAndUpload(req.photo_front, req.id)
+      .then((url) => {
+        if (alive) {
+          setPolishedCover(url);
+          setCoverChoice("polished");
+        }
+      })
+      .catch(() => {
+        if (alive) setCoverChoice("seller");
+      })
+      .finally(() => {
+        if (alive) setPolishing(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [req.photo_front, req.id, polishedCover]);
+
   const handleAmazonChange = (rawVal) => {
     const clean = rawVal.replace(/[^0-9]/g, "");
     setAmazonLive(clean);
     const num = Number(clean);
     if (num > 0) {
       const newSell = calcCatalogPrice(num);
+      const newCash = calcPayout(num, req.condition_grade);
       setPrice(String(newSell));
       if (payoutType === "wallet") {
         setFinalPayout(String(calcBuybackWallet(newSell, req.condition_grade)));
       } else if (payoutType === "cash") {
-        setFinalPayout(String(calcPayout(num, req.condition_grade)));
+        setFinalPayout(String(newCash));
+      } else {
+        setSplitCash(String(newCash));
       }
     }
   };
@@ -319,11 +348,11 @@ function ApprovePublishEditor({ req, onDone }) {
       const val = calcPayout(amzNum, req.condition_grade) || defaultCashPayout;
       setFinalPayout(String(val));
     } else {
+      // Split = Full Cash Payout + Extra ₹25 Wallet Loyalty Bonus
       setIsBuyback(false);
       setInstantCredit(false);
-      const base = Number(finalPayout) || defaultCashPayout || 100;
-      const c = Math.floor(base / 2);
-      const w = base - c;
+      const c = calcPayout(amzNum, req.condition_grade) || defaultCashPayout;
+      const w = 25;
       setSplitCash(String(c));
       setSplitWallet(String(w));
       setFinalPayout(String(c + w));
@@ -340,40 +369,6 @@ function ApprovePublishEditor({ req, onDone }) {
     );
 
   const photos = [req.photo_front, req.photo_back, req.photo_side].filter(Boolean);
-
-  const polishSellerCover = async () => {
-    if (!req.photo_front) {
-      pushToast("Seller front cover not available", "error");
-      return;
-    }
-    setPolishing(true);
-    try {
-      const blob = await polishCoverClientSide(req.photo_front);
-      const filePath = `polished/${req.id}-${Date.now()}.jpg`;
-      const { error: upErr } = await supabase.storage
-        .from("book-photos")
-        .upload(filePath, blob, { contentType: "image/jpeg", upsert: true });
-
-      if (!upErr) {
-        const { data: pub } = supabase.storage.from("book-photos").getPublicUrl(filePath);
-        if (pub?.publicUrl) {
-          setPolishedCover(pub.publicUrl);
-          setCoverChoice("polished");
-          pushToast("Studio background & framing applied (book condition kept 100% real)", "success");
-          return;
-        }
-      }
-      // Fallback to local object URL if storage bucket name differs
-      const localUrl = URL.createObjectURL(blob);
-      setPolishedCover(localUrl);
-      setCoverChoice("polished");
-      pushToast("Studio framing preview ready", "success");
-    } catch {
-      pushToast("Could not auto-frame cover — using seller cover", "error");
-    } finally {
-      setPolishing(false);
-    }
-  };
 
   const fetchCover = async () => {
     setFetching(true);
@@ -395,7 +390,7 @@ function ApprovePublishEditor({ req, onDone }) {
       setCoverChoice("fetched");
       pushToast("Official cover fetched", "success");
     } catch {
-      pushToast("Could not fetch cover — keep seller front cover", "error");
+      pushToast("Could not fetch cover — keep studio/original cover", "error");
     } finally {
       setFetching(false);
     }
@@ -453,15 +448,27 @@ function ApprovePublishEditor({ req, onDone }) {
           .eq("id", req.id)
           .single();
         publishedBookId = srRow?.published_book_id || publishedBookId;
-        if (publishedBookId) {
-          await supabase
-            .from("books")
-            .update({ status: "Available", cover_url: finalCover, selling_price: sellingPriceNum, printed_mrp: mrpNum })
-            .eq("id", publishedBookId);
-        }
       }
 
-      // 2. Direct fallback if RPC failed OR didn't create a live book row in `books`
+      // 2. If RPC succeeded, force status = "Available" & update cover/price so it shows in Browse immediately
+      if (publishedBookId) {
+        const { error: updErr } = await supabase
+          .from("books")
+          .update({
+            status: "Available",
+            cover_url: finalCover,
+            actual_photos: photos,
+            selling_price: sellingPriceNum,
+            printed_mrp: mrpNum,
+            language,
+            category: cats[0] || "Self-Help",
+            categories: cats,
+          })
+          .eq("id", publishedBookId);
+        if (updErr) publishedBookId = null; // trigger direct insert fallback below
+      }
+
+      // 3. Direct insert into `books` if RPC didn't create a live Available book
       if (!publishedBookId) {
         const { data: insertedBook, error: insErr } = await supabase
           .from("books")
@@ -499,7 +506,7 @@ function ApprovePublishEditor({ req, onDone }) {
         }
       }
 
-      // 3. Update sell_request status & split breakdown
+      // 4. Update sell_request status & split breakdown
       const nextStatus =
         payoutType === "wallet" && instantCredit
           ? "Approved - Wallet Credited"
@@ -557,17 +564,17 @@ function ApprovePublishEditor({ req, onDone }) {
           </button>
           <button
             type="button"
-            className={`chip-btn ${payoutType === "wallet" ? "active" : ""}`}
-            onClick={() => handlePayoutModeChange("wallet")}
-          >
-            ReShift Wallet Credit
-          </button>
-          <button
-            type="button"
             className={`chip-btn ${payoutType === "split" ? "active" : ""}`}
             onClick={() => handlePayoutModeChange("split")}
           >
-            Split (Cash + Wallet)
+            Cash + Wallet Bonus
+          </button>
+          <button
+            type="button"
+            className={`chip-btn ${payoutType === "wallet" ? "active" : ""}`}
+            onClick={() => handlePayoutModeChange("wallet")}
+          >
+            100% Wallet (Buyback)
           </button>
         </div>
       </div>
@@ -599,15 +606,14 @@ function ApprovePublishEditor({ req, onDone }) {
           {finalCover ? <img src={finalCover} alt="Selected cover" /> : <UploadIcon size={22} />}
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            <button type="button" className="btn btn-emerald btn-sm" disabled={polishing} onClick={polishSellerCover}>
-              {polishing ? "Framing…" : "Studio Polish Cover"}
-            </button>
-            <button type="button" className="btn btn-ghost btn-sm" disabled={fetching} onClick={fetchCover}>
-              {fetching ? "Fetching…" : "Fetch Official Cover"}
-            </button>
+          <div style={{ fontSize: 11.5, color: "var(--emerald-deep)", fontWeight: 650, marginBottom: 6 }}>
+            {polishing
+              ? "Auto-framing studio cover…"
+              : polishedCover
+                ? "✓ Studio Frame Polish Ready (Real condition preserved)"
+                : "Using seller's front cover"}
           </div>
-          <div className="cover-toggle mt-8">
+          <div className="cover-toggle">
             <button
               type="button"
               className={`chip-btn ${coverChoice === "polished" ? "active" : ""}`}
@@ -630,6 +636,9 @@ function ApprovePublishEditor({ req, onDone }) {
               onClick={() => setCoverChoice("fetched")}
             >
               Official Cover
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" disabled={fetching} onClick={fetchCover}>
+              {fetching ? "…" : "Fetch Official"}
             </button>
           </div>
         </div>
@@ -677,7 +686,7 @@ function ApprovePublishEditor({ req, onDone }) {
           </div>
         ) : (
           <div className="field">
-            <label>Total Combined Payout</label>
+            <label>Total Offer (Cash + Wallet)</label>
             <input value={inr(effectiveTotalPayout)} disabled />
           </div>
         )}
@@ -692,17 +701,17 @@ function ApprovePublishEditor({ req, onDone }) {
               value={splitCash}
               onChange={(e) => setSplitCash(e.target.value.replace(/[^0-9]/g, ""))}
               inputMode="numeric"
-              placeholder="e.g. 100"
+              placeholder="e.g. 80"
             />
           </div>
           <div className="field">
-            <label htmlFor={`sw-${req.id}`}>ReShift Wallet Credit (₹)</label>
+            <label htmlFor={`sw-${req.id}`}>Extra Wallet Bonus (₹ — Credited at Pickup)</label>
             <input
               id={`sw-${req.id}`}
               value={splitWallet}
               onChange={(e) => setSplitWallet(e.target.value.replace(/[^0-9]/g, ""))}
               inputMode="numeric"
-              placeholder="e.g. 60"
+              placeholder="e.g. 25"
             />
           </div>
         </div>
@@ -741,8 +750,8 @@ function ApprovePublishEditor({ req, onDone }) {
       </div>
 
       <div className="action-btn-row">
-        <button type="button" className="btn btn-emerald btn-sm" disabled={busy} onClick={confirmPublish}>
-          {busy ? "Publishing…" : "Approve & Publish Live"}
+        <button type="button" className="btn btn-emerald btn-sm" disabled={busy || polishing} onClick={confirmPublish}>
+          {busy ? "Publishing…" : polishing ? "Preparing Cover…" : "Approve & Publish Live"}
         </button>
       </div>
 
@@ -812,6 +821,27 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
     setOpenPanel(null);
     setNote("");
     onRefresh();
+  };
+
+  const forceMakeLiveNow = async () => {
+    setBusy(true);
+    try {
+      if (req.published_book_id) {
+        const { error } = await supabase
+          .from("books")
+          .update({ status: "Available" })
+          .eq("id", req.published_book_id);
+        if (error) throw error;
+        pushToast("Book is now Available in Catalog!", "success");
+        onRefresh();
+      } else {
+        pushToast("Open Approve panel to publish", "info");
+      }
+    } catch (err) {
+      pushToast(err.message || "Could not update book status", "error");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const cancelAndHideFromCatalog = async () => {
@@ -1131,7 +1161,13 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
             <strong>Live on Catalog</strong> ({bookInfo?.book_code || "Published"}) ·{" "}
             {req.status === "Approved - Wallet Credited"
               ? `${inr(req.payout)} credited to wallet. Pick up book today.`
-              : `Settle ${inr(req.payout)} via ${req.payout_mode === "wallet" ? "ReShift Wallet" : "Cash / UPI"} at pickup.`}
+              : `Settle ${inr(req.payout)} via ${
+                  req.payout_mode === "split"
+                    ? `${inr(req.payout_cash || 0)} Cash + ${inr(req.payout_wallet || 0)} Wallet`
+                    : req.payout_mode === "wallet"
+                      ? "ReShift Wallet"
+                      : "Cash / UPI"
+                } at pickup.`}
           </div>
           <div className="action-btn-row" style={{ marginTop: 0 }}>
             {combinedPickupWaUrl && (
@@ -1152,6 +1188,16 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
             >
               <CheckIcon size={15} /> Mark Picked Up
             </button>
+            {bookInfo?.status && bookInfo.status !== "Available" && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={busy}
+                onClick={forceMakeLiveNow}
+              >
+                Sync Live Now
+              </button>
+            )}
             {req.status !== "Approved - Wallet Credited" && totalPay > 0 && (
               <button
                 type="button"
@@ -1325,7 +1371,7 @@ export default function AdminSellRequests({ demoData = null, onCountChange }) {
         supabase.from("profiles").select("id, user_code, full_name, mobile, email").in("id", ids),
         supabase.from("addresses").select("*").in("user_id", ids),
         bookIds.length
-          ? supabase.from("books").select("id, book_code, resell_count, history_log").in("id", bookIds)
+          ? supabase.from("books").select("id, book_code, status, resell_count, history_log").in("id", bookIds)
           : Promise.resolve({ data: [] }),
         supabase.from("orders").select("user_id").in("user_id", ids),
       ]);
