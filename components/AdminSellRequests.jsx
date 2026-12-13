@@ -5,8 +5,12 @@ import { supabase } from "@/lib/supabase";
 import {
   inr,
   SELL_TIERS,
+  CATALOG_SELL_PCT,
   calcPayout,
-  round5,
+  calcCatalogPrice,
+  calcBuybackWallet,
+  estimateAmazonPrice,
+  smartRound,
   fetchReferenceMrp,
   LANGUAGES,
   BOOK_CATEGORIES,
@@ -22,7 +26,7 @@ import {
 } from "./Icons";
 
 const COUNTER_REASONS = [
-  "Adjusted to actual printed/market MRP",
+  "Adjusted to live Amazon market price",
   "Visible cover/page wear",
   "Lower resale demand",
 ];
@@ -46,17 +50,72 @@ const STATUS_META = {
   "Rejected": { cls: "rejected" },
 };
 
-function calcBuybackCredit(sellingPrice, condition = "Good") {
-  const sp = Number(sellingPrice || 0);
-  if (!sp) return 0;
-  const pct = condition === "Mint" ? 0.20 : condition === "Good" ? 0.17 : 0.15;
-  return Math.max(15, round5(sp * pct));
-}
-
 function buildWaLink(mobile, text) {
   const clean = (mobile || "").replace(/\D/g, "").slice(-10);
   if (clean.length !== 10) return null;
   return `https://api.whatsapp.com/send?phone=91${clean}&text=${encodeURIComponent(text)}`;
+}
+
+// Client-side non-destructive studio framing: keeps the book's actual cover,
+// creases, pen marks, and edges 100% untouched while normalizing lighting and
+// placing it neatly centered on a uniform clean catalog backdrop.
+async function polishCoverClientSide(imageUrl) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      try {
+        const W = 600;
+        const H = 840;
+        const canvas = document.createElement("canvas");
+        canvas.width = W;
+        canvas.height = H;
+        const ctx = canvas.getContext("2d");
+
+        // Clean neutral studio backdrop
+        const grad = ctx.createLinearGradient(0, 0, 0, H);
+        grad.addColorStop(0, "#f4f6f5");
+        grad.addColorStop(1, "#e6ebe8");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, W, H);
+
+        // Fit original book cover cleanly inside studio frame with soft drop shadow
+        const padX = 54;
+        const padY = 60;
+        const maxW = W - padX * 2;
+        const maxH = H - padY * 2;
+        const scale = Math.min(maxW / img.width, maxH / img.height);
+        const drawW = Math.round(img.width * scale);
+        const drawH = Math.round(img.height * scale);
+        const dx = Math.round((W - drawW) / 2);
+        const dy = Math.round((H - drawH) / 2);
+
+        ctx.save();
+        ctx.shadowColor = "rgba(15, 23, 20, 0.18)";
+        ctx.shadowBlur = 24;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 12;
+
+        // Subtle brightness/contrast normalization without altering book details
+        ctx.filter = "contrast(1.04) brightness(1.02)";
+        ctx.drawImage(img, dx, dy, drawW, drawH);
+        ctx.restore();
+
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) return reject(new Error("Canvas export failed"));
+            resolve(blob);
+          },
+          "image/jpeg",
+          0.92
+        );
+      } catch (e) {
+        reject(e);
+      }
+    };
+    img.onerror = () => reject(new Error("Could not load image for studio framing"));
+    img.src = imageUrl;
+  });
 }
 
 function StatusBadge({ status }) {
@@ -83,9 +142,11 @@ function ReasonChips({ options, value, onPick }) {
 
 function CounterEditor({ req, sellerMobile, refMrp, onDone }) {
   const { pushToast } = useApp();
-  const [verifiedMrp, setVerifiedMrp] = useState(
-    req.verified_mrp || (req.mrp_not_printed ? "" : String(req.printed_mrp || ""))
+  const rawMrp = Number(req.verified_mrp || (req.mrp_not_printed ? 0 : req.printed_mrp || 0));
+  const [amazonPrice, setAmazonPrice] = useState(
+    rawMrp ? String(estimateAmazonPrice(rawMrp, req.language || "English")) : ""
   );
+  const [verifiedMrp, setVerifiedMrp] = useState(rawMrp ? String(rawMrp) : "");
   const [custom, setCustom] = useState("");
   const [useCustom, setUseCustom] = useState(false);
   const [reason, setReason] = useState("");
@@ -93,12 +154,12 @@ function CounterEditor({ req, sellerMobile, refMrp, onDone }) {
   const [busy, setBusy] = useState(false);
 
   const tier = SELL_TIERS.find((t) => t.id === req.condition_grade) || SELL_TIERS[1];
-  const autoPayout = calcPayout(verifiedMrp || 0, req.condition_grade);
-  const finalPayout = useCustom && Number(custom) > 0 ? round5(Number(custom)) : autoPayout;
+  const autoPayout = calcPayout(amazonPrice || 0, req.condition_grade);
+  const finalPayout = useCustom && Number(custom) > 0 ? smartRound(Number(custom)) : autoPayout;
 
   const submit = async () => {
     if (!finalPayout || finalPayout <= 0) {
-      pushToast("Enter a verified MRP or a custom payout", "error");
+      pushToast("Enter live Amazon price or a custom payout", "error");
       return;
     }
     const finalReason = customReason.trim() || reason;
@@ -114,7 +175,7 @@ function CounterEditor({ req, sellerMobile, refMrp, onDone }) {
         counter_offer: finalPayout,
         offer_reason: finalReason,
         verified_mrp: verifiedMrp ? Number(verifiedMrp) : null,
-        reference_mrp: refMrp ?? null,
+        reference_mrp: amazonPrice ? Number(amazonPrice) : (refMrp ?? null),
         offered_at: new Date().toISOString(),
       })
       .eq("id", req.id);
@@ -129,23 +190,33 @@ function CounterEditor({ req, sellerMobile, refMrp, onDone }) {
 
   return (
     <div className="offer-editor fade-in">
-      <h4>Counter-Offer Builder</h4>
+      <h4>Counter-Offer Builder (Amazon Price Base)</h4>
       <div className="field-row">
         <div className="field" style={{ marginBottom: 10 }}>
-          <label htmlFor={`vmrp-${req.id}`}>Verified MRP (₹)</label>
+          <label htmlFor={`amz-${req.id}`}>Live Amazon Price (₹)</label>
           <input
-            id={`vmrp-${req.id}`}
-            value={verifiedMrp}
-            onChange={(e) => setVerifiedMrp(e.target.value.replace(/[^0-9]/g, ""))}
+            id={`amz-${req.id}`}
+            value={amazonPrice}
+            onChange={(e) => setAmazonPrice(e.target.value.replace(/[^0-9]/g, ""))}
             inputMode="numeric"
-            placeholder="e.g. 399"
+            placeholder="e.g. 274"
           />
-          <div className="hint">Auto-recalculates the {tier.pct}% {req.condition_grade} payout</div>
+          <div className="hint">Auto-calculates {tier.pct}% {req.condition_grade} payout</div>
         </div>
         <div className="field" style={{ marginBottom: 10 }}>
           <label htmlFor={`vpay-${req.id}`}>Auto Payout ({tier.pct}%)</label>
           <input id={`vpay-${req.id}`} value={inr(autoPayout)} disabled />
         </div>
+      </div>
+      <div className="field" style={{ marginBottom: 10 }}>
+        <label htmlFor={`vmrp-${req.id}`}>Printed MRP on Book (₹ — for % OFF badge)</label>
+        <input
+          id={`vmrp-${req.id}`}
+          value={verifiedMrp}
+          onChange={(e) => setVerifiedMrp(e.target.value.replace(/[^0-9]/g, ""))}
+          inputMode="numeric"
+          placeholder="e.g. 399"
+        />
       </div>
       <label className="check-row">
         <input type="checkbox" checked={useCustom} onChange={(e) => setUseCustom(e.target.checked)} />
@@ -159,7 +230,7 @@ function CounterEditor({ req, sellerMobile, refMrp, onDone }) {
             value={custom}
             onChange={(e) => setCustom(e.target.value.replace(/[^0-9]/g, ""))}
             inputMode="numeric"
-            placeholder="e.g. 150"
+            placeholder="e.g. 90"
           />
         </div>
       )}
@@ -187,19 +258,24 @@ function CounterEditor({ req, sellerMobile, refMrp, onDone }) {
 function ApprovePublishEditor({ req, onDone }) {
   const { pushToast } = useApp();
   const [fetchedCover, setFetchedCover] = useState(null);
+  const [polishedCover, setPolishedCover] = useState(null);
   const [coverChoice, setCoverChoice] = useState("seller");
   const [fetching, setFetching] = useState(false);
+  const [polishing, setPolishing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [zoom, setZoom] = useState(false);
 
   const [isBuyback, setIsBuyback] = useState(Boolean(req.is_buyback));
   const [payoutType, setPayoutType] = useState(req.is_buyback ? "wallet" : "cash");
   const [instantCredit, setInstantCredit] = useState(false);
-  const mrpBase = Number(req.verified_mrp || req.printed_mrp || 0);
-  const [price, setPrice] = useState(mrpBase ? String(round5(mrpBase * 0.55)) : "");
 
-  const defaultBuybackPayout = calcBuybackCredit(Number(price) || mrpBase * 0.55, req.condition_grade);
-  const defaultCashPayout = Number(req.payout || calcPayout(mrpBase, req.condition_grade) || 0);
+  const mrpBase = Number(req.verified_mrp || req.printed_mrp || 0);
+  const initialAmazon = Number(req.reference_mrp || 0) || (mrpBase ? estimateAmazonPrice(mrpBase, req.language || "English") : 0);
+  const [amazonLive, setAmazonLive] = useState(initialAmazon ? String(initialAmazon) : "");
+  const [price, setPrice] = useState(initialAmazon ? String(calcCatalogPrice(initialAmazon)) : "");
+
+  const defaultBuybackPayout = calcBuybackWallet(Number(price) || calcCatalogPrice(initialAmazon), req.condition_grade);
+  const defaultCashPayout = Number(req.payout || calcPayout(initialAmazon, req.condition_grade) || 0);
   const initialTotal = req.is_buyback ? defaultBuybackPayout : defaultCashPayout;
 
   const [finalPayout, setFinalPayout] = useState(String(initialTotal));
@@ -215,16 +291,32 @@ function ApprovePublishEditor({ req, onDone }) {
     return base.length ? base : ["Self-Help"];
   });
 
+  const handleAmazonChange = (rawVal) => {
+    const clean = rawVal.replace(/[^0-9]/g, "");
+    setAmazonLive(clean);
+    const num = Number(clean);
+    if (num > 0) {
+      const newSell = calcCatalogPrice(num);
+      setPrice(String(newSell));
+      if (payoutType === "wallet") {
+        setFinalPayout(String(calcBuybackWallet(newSell, req.condition_grade)));
+      } else if (payoutType === "cash") {
+        setFinalPayout(String(calcPayout(num, req.condition_grade)));
+      }
+    }
+  };
+
   const handlePayoutModeChange = (mode) => {
     setPayoutType(mode);
+    const amzNum = Number(amazonLive) || initialAmazon;
     if (mode === "wallet") {
       setIsBuyback(true);
-      const val = calcBuybackCredit(Number(price) || mrpBase * 0.55, req.condition_grade);
+      const val = calcBuybackWallet(Number(price) || calcCatalogPrice(amzNum), req.condition_grade);
       setFinalPayout(String(val));
     } else if (mode === "cash") {
       setIsBuyback(false);
       setInstantCredit(false);
-      const val = defaultCashPayout || calcPayout(mrpBase, req.condition_grade);
+      const val = calcPayout(amzNum, req.condition_grade) || defaultCashPayout;
       setFinalPayout(String(val));
     } else {
       setIsBuyback(false);
@@ -249,10 +341,45 @@ function ApprovePublishEditor({ req, onDone }) {
 
   const photos = [req.photo_front, req.photo_back, req.photo_side].filter(Boolean);
 
+  const polishSellerCover = async () => {
+    if (!req.photo_front) {
+      pushToast("Seller front cover not available", "error");
+      return;
+    }
+    setPolishing(true);
+    try {
+      const blob = await polishCoverClientSide(req.photo_front);
+      const filePath = `polished/${req.id}-${Date.now()}.jpg`;
+      const { error: upErr } = await supabase.storage
+        .from("book-photos")
+        .upload(filePath, blob, { contentType: "image/jpeg", upsert: true });
+
+      if (!upErr) {
+        const { data: pub } = supabase.storage.from("book-photos").getPublicUrl(filePath);
+        if (pub?.publicUrl) {
+          setPolishedCover(pub.publicUrl);
+          setCoverChoice("polished");
+          pushToast("Studio background & framing applied (book condition kept 100% real)", "success");
+          return;
+        }
+      }
+      // Fallback to local object URL if storage bucket name differs
+      const localUrl = URL.createObjectURL(blob);
+      setPolishedCover(localUrl);
+      setCoverChoice("polished");
+      pushToast("Studio framing preview ready", "success");
+    } catch {
+      pushToast("Could not auto-frame cover — using seller cover", "error");
+    } finally {
+      setPolishing(false);
+    }
+  };
+
   const fetchCover = async () => {
     setFetching(true);
     try {
-      const q = `intitle:${encodeURIComponent(req.title)}+inauthor:${encodeURIComponent(req.author)}`;
+      const langTerm = language !== "English" ? ` ${language}` : "";
+      const q = `intitle:${encodeURIComponent(req.title + langTerm)}+inauthor:${encodeURIComponent(req.author)}`;
       const res = await fetch(`https://www.googleapis.com/books/v1/volumes?q=${q}`);
       const json = await res.json();
       const item = (json.items || []).find((i) => i.volumeInfo?.imageLinks);
@@ -274,7 +401,12 @@ function ApprovePublishEditor({ req, onDone }) {
     }
   };
 
-  const finalCover = coverChoice === "fetched" && fetchedCover ? fetchedCover : req.photo_front;
+  const finalCover =
+    coverChoice === "polished" && polishedCover
+      ? polishedCover
+      : coverChoice === "fetched" && fetchedCover
+        ? fetchedCover
+        : req.photo_front;
 
   const effectiveTotalPayout =
     payoutType === "split"
@@ -293,7 +425,7 @@ function ApprovePublishEditor({ req, onDone }) {
     setBusy(true);
     try {
       const sellingPriceNum = Number(price);
-      const mrpNum = mrpBase || sellingPriceNum;
+      const mrpNum = mrpBase || Number(amazonLive) || sellingPriceNum;
       let publishedBookId = req.published_book_id || null;
       let publishedBookCode = null;
 
@@ -315,7 +447,6 @@ function ApprovePublishEditor({ req, onDone }) {
 
       if (!rpcErr && rpcCode) {
         publishedBookCode = rpcCode;
-        // Ensure book in `books` table is strictly Available right now (Zero-Inventory)
         const { data: srRow } = await supabase
           .from("sell_requests")
           .select("published_book_id")
@@ -380,6 +511,7 @@ function ApprovePublishEditor({ req, onDone }) {
           status: nextStatus,
           published_book_id: publishedBookId,
           verified_mrp: mrpNum,
+          reference_mrp: Number(amazonLive) || null,
           payout_mode: payoutType,
           payout: effectiveTotalPayout,
           payout_cash:
@@ -467,10 +599,30 @@ function ApprovePublishEditor({ req, onDone }) {
           {finalCover ? <img src={finalCover} alt="Selected cover" /> : <UploadIcon size={22} />}
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <button type="button" className="btn btn-ghost btn-sm" disabled={fetching} onClick={fetchCover}>
-            {fetching ? "Fetching…" : "Fetch Clean Cover"}
-          </button>
-          <div className="cover-toggle">
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <button type="button" className="btn btn-emerald btn-sm" disabled={polishing} onClick={polishSellerCover}>
+              {polishing ? "Framing…" : "Studio Polish Cover"}
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" disabled={fetching} onClick={fetchCover}>
+              {fetching ? "Fetching…" : "Fetch Official Cover"}
+            </button>
+          </div>
+          <div className="cover-toggle mt-8">
+            <button
+              type="button"
+              className={`chip-btn ${coverChoice === "polished" ? "active" : ""}`}
+              disabled={!polishedCover}
+              onClick={() => setCoverChoice("polished")}
+            >
+              Studio Polished
+            </button>
+            <button
+              type="button"
+              className={`chip-btn ${coverChoice === "seller" ? "active" : ""}`}
+              onClick={() => setCoverChoice("seller")}
+            >
+              Original Front
+            </button>
             <button
               type="button"
               className={`chip-btn ${coverChoice === "fetched" ? "active" : ""}`}
@@ -479,18 +631,22 @@ function ApprovePublishEditor({ req, onDone }) {
             >
               Official Cover
             </button>
-            <button
-              type="button"
-              className={`chip-btn ${coverChoice === "seller" ? "active" : ""}`}
-              onClick={() => setCoverChoice("seller")}
-            >
-              Seller&apos;s Front Cover
-            </button>
           </div>
         </div>
       </div>
 
-      <div className="field-row mt-14">
+      <div className="field mt-14">
+        <label htmlFor={`amz-live-${req.id}`}>Live Amazon Price (₹ — Auto-Sets 63% Sell &amp; 30%/24%/18% Payout)</label>
+        <input
+          id={`amz-live-${req.id}`}
+          value={amazonLive}
+          onChange={(e) => handleAmazonChange(e.target.value)}
+          inputMode="numeric"
+          placeholder="e.g. 274"
+        />
+      </div>
+
+      <div className="field-row">
         <div className="field">
           <label htmlFor={`sp-${req.id}`}>Catalog Selling Price (₹)</label>
           <input
@@ -498,10 +654,12 @@ function ApprovePublishEditor({ req, onDone }) {
             value={price}
             onChange={(e) => setPrice(e.target.value.replace(/[^0-9]/g, ""))}
             inputMode="numeric"
-            placeholder="e.g. 220"
+            placeholder="e.g. 175"
           />
-          {mrpBase > 0 && (
-            <div className="hint">55% of MRP {inr(mrpBase)} ≈ {inr(round5(mrpBase * 0.55))}</div>
+          {Number(amazonLive) > 0 && (
+            <div className="hint">
+              {CATALOG_SELL_PCT}% of Amazon {inr(amazonLive)} ≈ {inr(calcCatalogPrice(amazonLive))} (37% OFF Amazon)
+            </div>
           )}
         </div>
 
@@ -604,7 +762,6 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
   const [busy, setBusy] = useState(false);
   const [refMrp, setRefMrp] = useState(null);
 
-  // On-spot pickup split adjustment (when admin doesn't have exact change)
   const totalPay = Number(req.payout || 0);
   const [pickupCash, setPickupCash] = useState(
     String(req.payout_mode === "split" ? Number(req.payout_cash || 0) : req.payout_mode === "wallet" ? 0 : totalPay)
@@ -737,7 +894,6 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
     }
   };
 
-  // Direct, unambiguous TODAY pickup WhatsApp message
   const approvedBooks = sellerApprovedList?.length ? sellerApprovedList : [req];
   const totalApprovedPayout = approvedBooks.reduce((s, r) => s + Number(r.payout || 0), 0);
   const pickupBooksLines = approvedBooks
@@ -761,6 +917,7 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
   );
 
   const historyList = Array.isArray(bookInfo?.history_log) ? bookInfo.history_log : [];
+  const amazonQuery = `${req.title} ${req.author}${req.language && req.language !== "English" ? ` ${req.language} book` : ""}`;
 
   return (
     <div className="req-card">
@@ -1058,14 +1215,28 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
       )}
 
       {canAct && (
-        <a
-          className="amazon-link"
-          href={`https://www.amazon.in/s?k=${encodeURIComponent(`${req.title} ${req.author}`)}`}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Check Live MRP ↗
-        </a>
+        <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", marginTop: 10 }}>
+          <a
+            className="amazon-link"
+            style={{ marginTop: 0 }}
+            href={`https://www.amazon.in/s?k=${encodeURIComponent(amazonQuery)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Check Amazon Price ({req.language || "English"}) ↗
+          </a>
+          {req.photo_front && (
+            <a
+              className="amazon-link"
+              style={{ marginTop: 0 }}
+              href={`https://lens.google.com/uploadbyurl?url=${encodeURIComponent(req.photo_front)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Match Cover via Lens ↗
+            </a>
+          )}
+        </div>
       )}
 
       {openPanel === "approve" && canAct && (
