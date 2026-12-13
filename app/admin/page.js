@@ -5,11 +5,13 @@ import { useRouter } from "next/navigation";
 import { supabase, STORAGE_BUCKET } from "@/lib/supabase";
 import { BOOK_CATEGORIES, CONDITION_GRADES, BOOK_STATUSES, inr } from "@/lib/constants";
 import { useApp } from "@/lib/AppContext";
-import { PanelSkeleton, BookSkeletonGrid } from "@/components/Skeletons";
-import { ShieldIcon, PlusIcon, EditIcon, UploadIcon, CloseIcon, SearchIcon, SellIcon } from "@/components/Icons";
+import { PanelSkeleton } from "@/components/Skeletons";
+import { ShieldIcon, PlusIcon, EditIcon, UploadIcon, CloseIcon, SearchIcon } from "@/components/Icons";
 import AdminSellRequests from "@/components/AdminSellRequests";
 import AdminOrders from "@/components/AdminOrders";
 import AdminCoupons from "@/components/AdminCoupons";
+import AdminAnnouncements from "@/components/AdminAnnouncements";
+import AdminUsersWallet from "@/components/AdminUsersWallet";
 
 const EMPTY_BOOK = {
   title: "",
@@ -144,7 +146,6 @@ export default function AdminPage() {
   const [pendingCount, setPendingCount] = useState(0);
   const [openOrders, setOpenOrders] = useState(0);
 
-  // guard
   useEffect(() => {
     if (!authReady) return;
     if (!session) {
@@ -327,7 +328,7 @@ export default function AdminPage() {
         ))}
       </div>
 
-      {/* admin tabs */}
+      {/* Clean 6-tab Admin Navigation */}
       <div className="admin-tabs mt-20 admin-tabs-3" role="tablist" aria-label="Admin sections">
         <button
           role="tab"
@@ -363,6 +364,22 @@ export default function AdminPage() {
         >
           Coupons
         </button>
+        <button
+          role="tab"
+          aria-selected={tab === "offers"}
+          className={`admin-tab ${tab === "offers" ? "active" : ""}`}
+          onClick={() => setTab("offers")}
+        >
+          Offers &amp; Banner
+        </button>
+        <button
+          role="tab"
+          aria-selected={tab === "wallet"}
+          className={`admin-tab ${tab === "wallet" ? "active" : ""}`}
+          onClick={() => setTab("wallet")}
+        >
+          Users &amp; Wallet
+        </button>
       </div>
 
       {tab === "requests" && (
@@ -377,9 +394,16 @@ export default function AdminPage() {
         <AdminCoupons />
       )}
 
+      {tab === "offers" && (
+        <AdminAnnouncements />
+      )}
+
+      {tab === "wallet" && (
+        <AdminUsersWallet />
+      )}
+
       {tab === "inventory" && (
       <>
-      {/* add book */}
       <div className="panel mt-20">
         <h3 className="panel-title">
           <PlusIcon size={16} /> Inventory Manager
@@ -395,7 +419,6 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* search */}
         <div className="search-bar mt-14" style={{ marginBottom: 12 }}>
           <SearchIcon size={17} />
           <input
@@ -469,7 +492,6 @@ export default function AdminPage() {
         )}
       </div>
 
-      {/* edit sheet */}
       {editBook && (
         <div className="overlay open" onClick={() => setEditBook(null)} role="dialog" aria-modal="true" aria-label={`Edit ${editBook.title}`}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
