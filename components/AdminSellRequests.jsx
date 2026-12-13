@@ -291,40 +291,122 @@ function ApprovePublishEditor({ req, onDone }) {
       return;
     }
     setBusy(true);
-    const { data, error } = await supabase.rpc("publish_approved_book", {
-      p_request_id: req.id,
-      p_cover_url: finalCover,
-      p_actual_photos: photos,
-      p_selling_price: Number(price),
-      p_verified_mrp: mrpBase || null,
-      p_language: language,
-      p_categories: cats,
-      p_is_buyback: isBuyback,
-      p_payout_mode: payoutType,
-      p_final_payout: effectiveTotalPayout,
-      p_prev_book_code: req.previous_book_code || null,
-      p_instant_credit: payoutType === "wallet" && instantCredit,
-    });
+    try {
+      const sellingPriceNum = Number(price);
+      const mrpNum = mrpBase || sellingPriceNum;
+      let publishedBookId = req.published_book_id || null;
+      let publishedBookCode = null;
 
-    if (error) {
+      // 1. Try RPC first
+      const { data: rpcCode, error: rpcErr } = await supabase.rpc("publish_approved_book", {
+        p_request_id: req.id,
+        p_cover_url: finalCover,
+        p_actual_photos: photos,
+        p_selling_price: sellingPriceNum,
+        p_verified_mrp: mrpNum,
+        p_language: language,
+        p_categories: cats,
+        p_is_buyback: isBuyback,
+        p_payout_mode: payoutType,
+        p_final_payout: effectiveTotalPayout,
+        p_prev_book_code: req.previous_book_code || null,
+        p_instant_credit: payoutType === "wallet" && instantCredit,
+      });
+
+      if (!rpcErr && rpcCode) {
+        publishedBookCode = rpcCode;
+        // Ensure book in `books` table is strictly Available right now (Zero-Inventory)
+        const { data: srRow } = await supabase
+          .from("sell_requests")
+          .select("published_book_id")
+          .eq("id", req.id)
+          .single();
+        publishedBookId = srRow?.published_book_id || publishedBookId;
+        if (publishedBookId) {
+          await supabase
+            .from("books")
+            .update({ status: "Available", cover_url: finalCover, selling_price: sellingPriceNum, printed_mrp: mrpNum })
+            .eq("id", publishedBookId);
+        }
+      }
+
+      // 2. Direct fallback if RPC failed OR didn't create a live book row in `books`
+      if (!publishedBookId) {
+        const { data: insertedBook, error: insErr } = await supabase
+          .from("books")
+          .insert({
+            title: req.title.trim(),
+            author: req.author.trim(),
+            category: cats[0] || "Self-Help",
+            categories: cats,
+            language,
+            printed_mrp: mrpNum,
+            selling_price: sellingPriceNum,
+            condition_grade: req.condition_grade,
+            condition_notes: req.notes || null,
+            status: "Available",
+            cover_url: finalCover,
+            actual_photos: photos,
+          })
+          .select("id, book_code")
+          .single();
+
+        if (insErr) throw insErr;
+        publishedBookId = insertedBook.id;
+        publishedBookCode = insertedBook.book_code;
+
+        if (payoutType === "wallet" && instantCredit && effectiveTotalPayout > 0) {
+          const { data: prof } = await supabase
+            .from("profiles")
+            .select("wallet_balance")
+            .eq("id", req.user_id)
+            .single();
+          await supabase
+            .from("profiles")
+            .update({ wallet_balance: Number(prof?.wallet_balance || 0) + effectiveTotalPayout })
+            .eq("id", req.user_id);
+        }
+      }
+
+      // 3. Update sell_request status & split breakdown
+      const nextStatus =
+        payoutType === "wallet" && instantCredit
+          ? "Approved - Wallet Credited"
+          : "Approved - Ready for Pickup";
+
+      await supabase
+        .from("sell_requests")
+        .update({
+          status: nextStatus,
+          published_book_id: publishedBookId,
+          verified_mrp: mrpNum,
+          payout_mode: payoutType,
+          payout: effectiveTotalPayout,
+          payout_cash:
+            payoutType === "cash"
+              ? effectiveTotalPayout
+              : payoutType === "split"
+                ? Number(splitCash || 0)
+                : 0,
+          payout_wallet:
+            payoutType === "wallet"
+              ? effectiveTotalPayout
+              : payoutType === "split"
+                ? Number(splitWallet || 0)
+                : 0,
+        })
+        .eq("id", req.id);
+
+      pushToast(
+        `Live on Catalog immediately (${publishedBookCode || "Available"})!`,
+        "success"
+      );
+      onDone();
+    } catch (err) {
+      pushToast(err.message || "Could not publish book", "error");
+    } finally {
       setBusy(false);
-      pushToast(error.message, "error");
-      return;
     }
-
-    await supabase
-      .from("sell_requests")
-      .update({
-        payout_mode: payoutType,
-        payout: effectiveTotalPayout,
-        payout_cash: payoutType === "cash" ? effectiveTotalPayout : payoutType === "split" ? Number(splitCash || 0) : 0,
-        payout_wallet: payoutType === "wallet" ? effectiveTotalPayout : payoutType === "split" ? Number(splitWallet || 0) : 0,
-      })
-      .eq("id", req.id);
-
-    setBusy(false);
-    pushToast(`Approved & Live as ${data} (No WhatsApp spam sent)`, "success");
-    onDone();
   };
 
   return (
@@ -522,6 +604,15 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
   const [busy, setBusy] = useState(false);
   const [refMrp, setRefMrp] = useState(null);
 
+  // On-spot pickup split adjustment (when admin doesn't have exact change)
+  const totalPay = Number(req.payout || 0);
+  const [pickupCash, setPickupCash] = useState(
+    String(req.payout_mode === "split" ? Number(req.payout_cash || 0) : req.payout_mode === "wallet" ? 0 : totalPay)
+  );
+  const [pickupWallet, setPickupWallet] = useState(
+    String(req.payout_mode === "split" ? Number(req.payout_wallet || 0) : req.payout_mode === "wallet" ? totalPay : 0)
+  );
+
   const canAct = req.status === "Pending Review" || req.status === "On Hold - Action Needed";
   const isApprovedStage =
     req.status === "Approved - Ready for Pickup" || req.status === "Approved - Wallet Credited";
@@ -580,46 +671,73 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
     );
   };
 
-  const settlePickup = async () => {
+  const settlePickup = async (customCash = null, customWallet = null) => {
     setBusy(true);
     try {
       const alreadyCredited = req.status === "Approved - Wallet Credited";
-      const walletAmt =
-        req.payout_mode === "split"
-          ? Number(req.payout_wallet || 0)
-          : req.payout_mode === "wallet"
-            ? Number(req.payout || 0)
-            : 0;
+      const cashToPay =
+        customCash !== null
+          ? Number(customCash)
+          : req.payout_mode === "split"
+            ? Number(req.payout_cash || 0)
+            : req.payout_mode === "wallet"
+              ? 0
+              : Number(req.payout || 0);
 
-      if (walletAmt > 0 && !alreadyCredited) {
+      const walletToCredit =
+        customWallet !== null
+          ? Number(customWallet)
+          : req.payout_mode === "split"
+            ? Number(req.payout_wallet || 0)
+            : req.payout_mode === "wallet"
+              ? Number(req.payout || 0)
+              : 0;
+
+      if (walletToCredit > 0 && !alreadyCredited) {
         const { data: prof } = await supabase
           .from("profiles")
           .select("wallet_balance")
           .eq("id", req.user_id)
           .single();
-        const newBal = Number(prof?.wallet_balance || 0) + walletAmt;
+        const newBal = Number(prof?.wallet_balance || 0) + walletToCredit;
         await supabase
           .from("profiles")
           .update({ wallet_balance: newBal })
           .eq("id", req.user_id);
       }
 
+      const finalMode =
+        cashToPay > 0 && walletToCredit > 0
+          ? "split"
+          : walletToCredit > 0
+            ? "wallet"
+            : "cash";
+
       const msg =
-        req.payout_mode === "split"
-          ? `Picked up! ${inr(req.payout_cash || 0)} Cash/UPI + ${inr(walletAmt)} credited to wallet`
-          : req.payout_mode === "wallet"
+        finalMode === "split"
+          ? `Picked up! ${inr(cashToPay)} Cash/UPI + ${inr(walletToCredit)} added to wallet`
+          : finalMode === "wallet"
             ? alreadyCredited
               ? "Pickup confirmed"
-              : `Picked up & ${inr(walletAmt)} credited to seller wallet`
-            : `Picked up & ${inr(req.payout)} settled via Cash/UPI`;
+              : `Picked up & ${inr(walletToCredit)} added to wallet`
+            : `Picked up & ${inr(cashToPay)} settled via Cash/UPI`;
 
-      await updateStatus({ status: "Picked Up & Credited" }, msg);
+      await updateStatus(
+        {
+          status: "Picked Up & Credited",
+          payout_mode: finalMode,
+          payout: cashToPay + walletToCredit,
+          payout_cash: cashToPay,
+          payout_wallet: walletToCredit,
+        },
+        msg
+      );
     } finally {
       setBusy(false);
     }
   };
 
-  // Single combined pickup WhatsApp message for ALL approved books of this seller
+  // Direct, unambiguous TODAY pickup WhatsApp message
   const approvedBooks = sellerApprovedList?.length ? sellerApprovedList : [req];
   const totalApprovedPayout = approvedBooks.reduce((s, r) => s + Number(r.payout || 0), 0);
   const pickupBooksLines = approvedBooks
@@ -629,11 +747,11 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
   const combinedPickupWaUrl = buildWaLink(
     seller?.mobile,
     `Hi ${seller?.full_name || "there"}!\n\n` +
-      `Good news! Your ${approvedBooks.length === 1 ? "book is" : `${approvedBooks.length} books are`} approved on ReShift:\n` +
+      `Your ReShift pickup for ${approvedBooks.length === 1 ? "this book" : `these ${approvedBooks.length} books`} is scheduled for *TODAY*:\n` +
       `${pickupBooksLines}\n\n` +
       `Total Payout: *${inr(totalApprovedPayout)}*\n` +
-      `Pickup Address: ${address?.house || ""}, ${address?.area || "Surat"}\n\n` +
-      `When are you available for doorstep pickup today/tomorrow?\n` +
+      `Address: ${address?.house || ""}, ${address?.area || "Surat"}\n\n` +
+      `Please keep the book(s) ready. Let us know if you won't be home.\n` +
       `— *ReShift Team*`
   );
 
@@ -855,7 +973,7 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
           <div style={{ fontSize: 12.5, marginBottom: 8 }}>
             <strong>Live on Catalog</strong> ({bookInfo?.book_code || "Published"}) ·{" "}
             {req.status === "Approved - Wallet Credited"
-              ? `${inr(req.payout)} credited to wallet. Pick up book during delivery.`
+              ? `${inr(req.payout)} credited to wallet. Pick up book today.`
               : `Settle ${inr(req.payout)} via ${req.payout_mode === "wallet" ? "ReShift Wallet" : "Cash / UPI"} at pickup.`}
           </div>
           <div className="action-btn-row" style={{ marginTop: 0 }}>
@@ -866,22 +984,27 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <ChatIcon size={14} /> Pickup Alert ({approvedBooks.length} {approvedBooks.length === 1 ? "book" : "books"})
+                <ChatIcon size={14} /> Today Pickup Alert ({approvedBooks.length})
               </a>
             )}
             <button
               type="button"
               className="btn btn-emerald btn-sm"
               disabled={busy}
-              onClick={settlePickup}
+              onClick={() => settlePickup()}
             >
-              <CheckIcon size={15} />{" "}
-              {req.status === "Approved - Wallet Credited"
-                ? "Confirm Picked Up"
-                : req.payout_mode === "wallet"
-                  ? "Mark Picked Up & Credit Wallet"
-                  : "Mark Picked Up (Cash/UPI Paid)"}
+              <CheckIcon size={15} /> Mark Picked Up
             </button>
+            {req.status !== "Approved - Wallet Credited" && totalPay > 0 && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={busy}
+                onClick={() => setOpenPanel(openPanel === "split_pickup" ? null : "split_pickup")}
+              >
+                Split Cash + Wallet
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-danger-ghost btn-sm"
@@ -891,6 +1014,46 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
               Cancel
             </button>
           </div>
+
+          {openPanel === "split_pickup" && (
+            <div className="offer-editor fade-in" style={{ marginTop: 10 }}>
+              <h4>On-Spot Split Settlement (Total: {inr(totalPay)})</h4>
+              <div className="field-row">
+                <div className="field" style={{ marginBottom: 8 }}>
+                  <label>Cash / UPI Given (₹)</label>
+                  <input
+                    value={pickupCash}
+                    inputMode="numeric"
+                    onChange={(e) => {
+                      const val = Math.min(totalPay, Number(e.target.value.replace(/[^0-9]/g, "") || 0));
+                      setPickupCash(String(val));
+                      setPickupWallet(String(Math.max(0, totalPay - val)));
+                    }}
+                  />
+                </div>
+                <div className="field" style={{ marginBottom: 8 }}>
+                  <label>Remaining to Wallet (₹)</label>
+                  <input
+                    value={pickupWallet}
+                    inputMode="numeric"
+                    onChange={(e) => {
+                      const val = Math.min(totalPay, Number(e.target.value.replace(/[^0-9]/g, "") || 0));
+                      setPickupWallet(String(val));
+                      setPickupCash(String(Math.max(0, totalPay - val)));
+                    }}
+                  />
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-emerald btn-sm"
+                disabled={busy}
+                onClick={() => settlePickup(Number(pickupCash || 0), Number(pickupWallet || 0))}
+              >
+                Confirm Picked Up ({inr(pickupCash)} Cash + {inr(pickupWallet)} Wallet)
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -1023,7 +1186,6 @@ export default function AdminSellRequests({ demoData = null, onCountChange }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Group all currently approved-for-pickup requests per seller so 10 books = 1 pickup message
   const approvedBySeller = {};
   (requests || []).forEach((r) => {
     if (r.status === "Approved - Ready for Pickup" || r.status === "Approved - Wallet Credited") {
