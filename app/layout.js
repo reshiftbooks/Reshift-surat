@@ -1,11 +1,11 @@
 import "./globals.css";
 import "./phase2.css";
 import { AppProvider } from "@/lib/AppContext";
-import AnnouncementBar from "@/components/AnnouncementBar";
 import Header from "@/components/Header";
 import BottomNav from "@/components/BottomNav";
 import AuthModal from "@/components/AuthModal";
 import CartDrawer from "@/components/CartDrawer";
+import AnnouncementsDrawer from "@/components/AnnouncementsDrawer";
 import Toasts from "@/components/Toasts";
 import InstallBanner from "@/components/InstallBanner";
 import SWRegister from "@/components/SWRegister";
@@ -50,12 +50,12 @@ export default function RootLayout({ children }) {
       <body>
         <AppProvider>
           <SWRegister />
-          <AnnouncementBar />
           <Header />
           {children}
           <BottomNav />
           <AuthModal />
           <CartDrawer />
+          <AnnouncementsDrawer />
           <Toasts />
           <InstallBanner />
         </AppProvider>
