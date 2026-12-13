@@ -7,9 +7,12 @@ import {
   LANGUAGES,
   GOOGLE_LANG_CODE,
   SELL_TIERS,
+  BUYBACK_TIERS,
   mapGoogleCategories,
   calcPayout,
-  round5,
+  calcCatalogPrice,
+  calcBuybackWallet,
+  estimateAmazonPrice,
   inr,
   SURAT_AREAS,
   PINCODE_RE,
@@ -58,13 +61,6 @@ const REGIONAL_BOOKS = [
   { title: "Shrimad Bhagavad Gita", author: "Ved Vyasa", lang: "Gujarati", cats: ["Philosophy"], mrp: 250 },
   { title: "Zero to One (Gujarati)", author: "Peter Thiel", lang: "Gujarati", cats: ["Business"], mrp: 399 },
 ];
-
-function calcBuybackCredit(sellingPrice, condition = "Good") {
-  const sp = Number(sellingPrice || 0);
-  if (!sp) return 0;
-  const pct = condition === "Mint" ? 0.20 : condition === "Good" ? 0.17 : 0.15;
-  return Math.max(15, round5(sp * pct));
-}
 
 function GuideFront() {
   return (
@@ -523,19 +519,26 @@ export default function SellFlow({ demoRequests = null }) {
     if (!t) return;
     const isBb = params.get("buyback") === "1";
     const prevCond = params.get("prev_cond") || "Good";
+    const langParam = LANGUAGES.includes(params.get("language")) ? params.get("language") : "English";
+    const mrpParam = params.get("mrp") || "";
     setForm((f) => ({
       ...f,
       title: t,
       author: params.get("author") || "",
-      language: LANGUAGES.includes(params.get("language")) ? params.get("language") : "English",
-      printed_mrp: params.get("mrp") || "",
+      language: langParam,
+      printed_mrp: mrpParam,
       condition_grade: isBb ? prevCond : "Mint",
     }));
     if (isBb) {
+      const creditParam = Number(params.get("credit") || 0);
+      const prevPct = (BUYBACK_TIERS[prevCond] || 35) / 100;
+      const estSoldPrice = creditParam > 0
+        ? creditParam / prevPct
+        : calcCatalogPrice(estimateAmazonPrice(mrpParam, langParam));
       setBuybackMeta({
         book_code: params.get("book_code") || "",
         prev_cond: prevCond,
-        selling_price: Number(params.get("credit") || 0) / 0.17,
+        selling_price: estSoldPrice,
       });
     }
     setManualEntry(true);
@@ -743,11 +746,15 @@ export default function SellFlow({ demoRequests = null }) {
       ? buybackMeta.prev_cond
       : form.condition_grade;
 
+  const estSoldPriceForBuyback =
+    buybackMeta?.selling_price ||
+    calcCatalogPrice(estimateAmazonPrice(form.printed_mrp, form.language));
+
   const payout = buybackMeta
-    ? calcBuybackCredit(Number(params.get("credit") || 0) / 0.17 || Number(form.printed_mrp) * 0.55, effectiveCond)
+    ? calcBuybackWallet(estSoldPriceForBuyback, effectiveCond)
     : form.mrp_not_printed
       ? null
-      : calcPayout(form.printed_mrp, effectiveCond);
+      : calcPayout(form.printed_mrp, effectiveCond, { isRawMrp: true, language: form.language });
 
   const tier = SELL_TIERS.find((t) => t.id === effectiveCond) || SELL_TIERS[0];
 
@@ -794,7 +801,7 @@ export default function SellFlow({ demoRequests = null }) {
         isBuyback: true,
         prevCode: buybackMeta.book_code || null,
         prevCond: buybackMeta.prev_cond || null,
-        sellingPrice: Number(params.get("credit") || 0) / 0.17,
+        sellingPrice: buybackMeta.selling_price || 0,
       };
     }
     const cleanTitle = titleTrimmed.toLowerCase();
@@ -882,11 +889,13 @@ export default function SellFlow({ demoRequests = null }) {
           ? bb.prevCond
           : form.condition_grade;
 
+      const fallbackSold = calcCatalogPrice(estimateAmazonPrice(form.printed_mrp, form.language));
+
       const finalPayout = bb.isBuyback
-        ? calcBuybackCredit(bb.sellingPrice || Number(form.printed_mrp) * 0.55, finalCond)
+        ? calcBuybackWallet(bb.sellingPrice || fallbackSold, finalCond)
         : form.mrp_not_printed
           ? null
-          : calcPayout(form.printed_mrp, finalCond);
+          : calcPayout(form.printed_mrp, finalCond, { isRawMrp: true, language: form.language });
 
       const [frontUrl, backUrl, sideUrl] = await Promise.all([
         uploadPhoto(photos.front, "front"),
@@ -1000,12 +1009,12 @@ export default function SellFlow({ demoRequests = null }) {
         {buybackMeta ? (
           <div className="notice buyback-notice mb-14">
             <span>
-              <strong>Buyback ({buybackMeta.book_code}):</strong> Earns 15%–20% instant Wallet Credit.
+              <strong>Buyback ({buybackMeta.book_code}):</strong> Earns up to 40% back in instant ReShift Wallet Credit.
             </span>
           </div>
         ) : (
           <div className="sell-hook-strip mb-14">
-            <span>Finished reading? Turn your shelf into instant Cash / UPI.</span>
+            <span>Finished reading? Turn your shelf into instant Cash / UPI (based on live market price).</span>
           </div>
         )}
 
@@ -1105,11 +1114,11 @@ export default function SellFlow({ demoRequests = null }) {
             {SELL_TIERS.map((t) => {
               const locked = buybackMeta?.prev_cond && COND_RANK[t.id] > COND_RANK[buybackMeta.prev_cond];
               const pay = buybackMeta
-                ? calcBuybackCredit(Number(params.get("credit") || 0) / 0.17 || Number(form.printed_mrp) * 0.55, t.id)
+                ? calcBuybackWallet(estSoldPriceForBuyback, t.id)
                 : form.mrp_not_printed
                   ? null
-                  : calcPayout(form.printed_mrp, t.id);
-              const pctLabel = buybackMeta ? (t.id === "Mint" ? "20%" : t.id === "Good" ? "17%" : "15%") : `${t.pct}%`;
+                  : calcPayout(form.printed_mrp, t.id, { isRawMrp: true, language: form.language });
+              const pctLabel = buybackMeta ? `${BUYBACK_TIERS[t.id] || 35}%` : `${t.pct}%`;
               return (
                 <button
                   type="button"
@@ -1122,7 +1131,7 @@ export default function SellFlow({ demoRequests = null }) {
                   <div className="tier-name">{t.label}</div>
                   <div className="tier-desc">{locked ? `Bought as ${buybackMeta.prev_cond}` : t.desc}</div>
                   <div className="tier-pay">
-                    {pay > 0 ? inr(pay) : `${pctLabel} ${buybackMeta ? "Wallet" : "MRP"}`}
+                    {pay > 0 ? inr(pay) : `${pctLabel} ${buybackMeta ? "Wallet" : "Market"}`}
                   </div>
                 </button>
               );
@@ -1161,7 +1170,7 @@ export default function SellFlow({ demoRequests = null }) {
           </div>
           {payout > 0 && (
             <div className="calc-sub">
-              {buybackMeta ? "Wallet credit on pickup" : "Cash / UPI on pickup"}
+              {buybackMeta ? "Wallet credit on pickup" : "Estimated Cash / UPI on pickup (verified via live market price)"}
             </div>
           )}
         </div>
