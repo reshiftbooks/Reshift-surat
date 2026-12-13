@@ -18,7 +18,7 @@ import { useApp } from "@/lib/AppContext";
 import { CheckIcon, CameraIcon, CloseIcon, SellIcon } from "./Icons";
 
 const CONFIRM_TEXT =
-  "Original readable copy — no missing pages, water damage, or heavy markings.";
+  "Original readable copy — no torn pages, water stains, or heavy pen marks.";
 
 const EMPTY_ADDR = { house: "", apartment: "", street: "", area: "Varachha", pincode: "" };
 
@@ -34,7 +34,6 @@ const STATUS_META = {
 
 const COND_RANK = { Mint: 3, Good: 2, Fair: 1 };
 
-// Instant local catalog for fast Hindi & Gujarati autocomplete
 const REGIONAL_BOOKS = [
   { title: "Chanakya Niti", author: "Acharya Chanakya", lang: "Hindi", cats: ["Philosophy"], mrp: 199 },
   { title: "Meditations (Hindi)", author: "Marcus Aurelius", lang: "Hindi", cats: ["Philosophy"], mrp: 250 },
@@ -74,10 +73,11 @@ function GuideFront() {
       <path d="M64 4h6a2 2 0 0 1 2 2v6" />
       <path d="M72 46v6a2 2 0 0 1-2 2h-6" />
       <path d="M12 54H6a2 2 0 0 1-2-2v-6" />
-      <rect x="20" y="12" width="36" height="34" rx="2.5" />
-      <line x1="30" y1="12" x2="30" y2="46" />
-      <line x1="35" y1="22" x2="50" y2="22" />
-      <line x1="35" y1="28" x2="47" y2="28" />
+      <rect x="20" y="10" width="36" height="38" rx="2.5" fill="rgba(16,185,129,0.08)" />
+      <line x1="28" y1="10" x2="28" y2="48" />
+      <line x1="33" y1="20" x2="50" y2="20" />
+      <line x1="33" y1="26" x2="46" y2="26" />
+      <text x="41" y="40" textAnchor="middle" fontSize="6.5" fontWeight="700" fill="currentColor" stroke="none">FRONT</text>
     </svg>
   );
 }
@@ -86,10 +86,10 @@ function GuideBack() {
   return (
     <svg className="guide-svg" viewBox="0 0 76 58" aria-hidden="true">
       <rect x="20" y="8" width="36" height="42" rx="2.5" />
-      <line x1="30" y1="8" x2="30" y2="50" />
-      <rect x="34" y="30" width="18" height="14" rx="1.5" fill="rgba(5,150,105,0.14)" stroke="currentColor" />
-      <text x="43" y="27" textAnchor="middle" fontSize="7.5" fontWeight="700" fill="currentColor" stroke="none" fontFamily="inherit">MRP ₹</text>
-      <path d="M37 33v8M40 33v8M43 33v8M46 33v8M49 33v8" strokeWidth="1.4" />
+      <line x1="48" y1="8" x2="48" y2="50" />
+      <rect x="25" y="29" width="19" height="15" rx="2" fill="rgba(16,185,129,0.16)" stroke="currentColor" />
+      <text x="34.5" y="25" textAnchor="middle" fontSize="7.5" fontWeight="800" fill="currentColor" stroke="none">MRP ₹</text>
+      <path d="M28 33v8M31 33v8M34 33v8M37 33v8M40 33v8" strokeWidth="1.4" />
     </svg>
   );
 }
@@ -97,19 +97,20 @@ function GuideBack() {
 function GuideSide() {
   return (
     <svg className="guide-svg" viewBox="0 0 76 58" aria-hidden="true">
-      <path d="M26 14l26 6v26l-26 6-8-5V19l8-5Z" />
-      <path d="M52 20l8-4v26l-8 4" />
-      <path d="M26 14l8 5 18-3" strokeWidth="1.6" />
-      <path d="M34 19v29" />
-      <path d="M22 22l9 2M22 28l9 2M22 34l9 2M22 40l9 2" strokeWidth="1.4" />
+      <path d="M24 14l28 6v26l-28 6-9-5V19l9-5Z" />
+      <path d="M52 20l9-4v26l-9 4" />
+      <path d="M24 14l9 5 19-3" strokeWidth="1.6" />
+      <path d="M33 19v29" />
+      <path d="M19 22l10 2M19 28l10 2M19 34l10 2M19 40l10 2" strokeWidth="1.5" />
+      <text x="45" y="34" textAnchor="middle" fontSize="6.5" fontWeight="700" fill="currentColor" stroke="none">PAGES</text>
     </svg>
   );
 }
 
 const PHOTO_SLOTS = [
-  { key: "front", label: "Front Cover", caption: "Flat, good light", Guide: GuideFront },
-  { key: "back", label: "Back & MRP", caption: "Show MRP clearly", Guide: GuideBack },
-  { key: "side", label: "Page Edges", caption: "Show thickness", Guide: GuideSide },
+  { key: "front", step: "1", label: "Front Cover", caption: "Poora front cover", Guide: GuideFront },
+  { key: "back", step: "2", label: "Back & MRP", caption: "Peeche MRP ₹ dikhe", Guide: GuideBack },
+  { key: "side", step: "3", label: "Side / Pages", caption: "Pages ki motai", Guide: GuideSide },
 ];
 
 function StatusBadge({ status }) {
@@ -221,13 +222,13 @@ function LiveCameraModal({ title, onCapture, onClose }) {
   );
 }
 
-function PhotoSlot({ label, caption, Guide, file, onPick, onClear }) {
+function PhotoSlot({ step, label, caption, Guide, file, onPick, onClear }) {
   const galRef = useRef(null);
   const [openCam, setOpenCam] = useState(false);
 
   return (
     <div className="guide-upload-wrap">
-      <div className="upload-zone mini-upload guide-upload" aria-label={label}>
+      <div className={`upload-zone mini-upload guide-upload ${file ? "has-file" : ""}`} aria-label={label}>
         <input ref={galRef} type="file" accept="image/*" onChange={onPick} style={{ display: "none" }} />
 
         {file ? (
@@ -238,7 +239,9 @@ function PhotoSlot({ label, caption, Guide, file, onPick, onClear }) {
               onClick={() => galRef.current?.click()}
               style={{ cursor: "pointer" }}
             />
-            <div style={{ fontSize: 11 }}><strong>{label}</strong></div>
+            <div style={{ fontSize: 11, color: "var(--emerald-deep)", fontWeight: 700 }}>
+              ✓ {step}. {label}
+            </div>
           </>
         ) : (
           <div
@@ -246,8 +249,8 @@ function PhotoSlot({ label, caption, Guide, file, onPick, onClear }) {
             style={{ cursor: "pointer", width: "100%", display: "flex", flexDirection: "column", alignItems: "center" }}
           >
             <Guide />
+            <div className="guide-label">{step}. {label}</div>
             <div className="guide-caption">{caption}</div>
-            <div className="guide-label">{label}</div>
           </div>
         )}
 
@@ -270,24 +273,24 @@ function PhotoSlot({ label, caption, Guide, file, onPick, onClear }) {
         <button
           type="button"
           className="btn btn-emerald btn-sm"
-          style={{ flex: 1, padding: "6px 8px", fontSize: 11.5, display: "flex", alignItems: "center", justifyContent: "center", gap: 4 }}
+          style={{ flex: 1, padding: "6px 6px", fontSize: 11, display: "flex", alignItems: "center", justifyContent: "center", gap: 4 }}
           onClick={() => setOpenCam(true)}
         >
-          <CameraIcon size={13} /> Camera
+          <CameraIcon size={12} /> Click
         </button>
         <button
           type="button"
           className="btn btn-ghost btn-sm"
-          style={{ flex: 1, padding: "6px 8px", fontSize: 11.5 }}
+          style={{ flex: 1, padding: "6px 6px", fontSize: 11 }}
           onClick={() => galRef.current?.click()}
         >
-          Gallery
+          Upload
         </button>
       </div>
 
       {openCam && (
         <LiveCameraModal
-          title={label}
+          title={`${step}. ${label} — ${caption}`}
           onClose={() => setOpenCam(false)}
           onCapture={(capturedFile) => {
             onPick({ target: { files: [capturedFile] } });
@@ -563,7 +566,6 @@ export default function SellFlow({ demoRequests = null }) {
       .then(({ data }) => setRequests(data || []));
   }, [session, demoRequests]);
 
-  // Fast Multi-Language Search (Local Regional + Google Books + OpenLibrary in parallel)
   useEffect(() => {
     const q = form.title.trim();
     if (justPickedRef.current) {
@@ -578,7 +580,6 @@ export default function SellFlow({ demoRequests = null }) {
     }
 
     const ql = q.toLowerCase();
-    // 1. Instant 0ms local matches (especially strong for Hindi & Gujarati)
     const localMatches = REGIONAL_BOOKS.filter(
       (b) =>
         (b.lang === form.language || form.language === "English") &&
@@ -764,9 +765,9 @@ export default function SellFlow({ demoRequests = null }) {
     if (!form.mrp_not_printed && (!form.printed_mrp || Number(form.printed_mrp) <= 0))
       errs.printed_mrp = "Enter printed MRP";
     if (!photos.front || !photos.back || !photos.side)
-      errs.photos = "All 3 photos are required";
+      errs.photos = "Upload all 3 photos (Front, Back & Side)";
     if (!confirmed)
-      errs.checks = "Please confirm book condition";
+      errs.checks = "Please tick confirmation";
     if (!address || !useSavedAddr) {
       if (!addrForm.house.trim()) errs.house = "House / Flat No. is required";
       if (!PINCODE_RE.test(addrForm.pincode.trim()))
@@ -955,6 +956,8 @@ export default function SellFlow({ demoRequests = null }) {
       .then(({ data }) => setRequests(data || []));
   };
 
+  const photosCount = [photos.front, photos.back, photos.side].filter(Boolean).length;
+
   return (
     <>
       {done && (
@@ -964,7 +967,7 @@ export default function SellFlow({ demoRequests = null }) {
               <CheckIcon size={24} />
             </div>
             <div className="empty-title">Submitted for review</div>
-            <p>Review takes up to 24 hrs. Track status in My Listings.</p>
+            <p>Review takes up to 24 hrs. Track in My Listings.</p>
             <button className="btn btn-ghost btn-sm mt-8" onClick={() => { setDone(false); setTab("sell"); }}>
               Sell Another Book
             </button>
@@ -994,11 +997,15 @@ export default function SellFlow({ demoRequests = null }) {
 
       {tab === "sell" && (
       <form className="panel" onSubmit={submit} noValidate>
-        {buybackMeta && (
+        {buybackMeta ? (
           <div className="notice buyback-notice mb-14">
             <span>
-              <strong>Buyback ({buybackMeta.book_code}):</strong> Earns 15%–20% instant ReShift Wallet Credit.
+              <strong>Buyback ({buybackMeta.book_code}):</strong> Earns 15%–20% instant Wallet Credit.
             </span>
+          </div>
+        ) : (
+          <div className="sell-hook-strip mb-14">
+            <span>Finished reading? Turn your shelf into instant Cash / UPI.</span>
           </div>
         )}
 
@@ -1159,12 +1166,16 @@ export default function SellFlow({ demoRequests = null }) {
           )}
         </div>
 
-        <div className="field" style={{ marginTop: 14 }}>
-          <label>Photos (Front, Back &amp; Edges)</label>
+        <div className="field" style={{ marginTop: 16 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+            <label style={{ margin: 0 }}>3 Book Photos</label>
+            <span className="chip emerald" style={{ fontSize: 11 }}>{photosCount}/3 added</span>
+          </div>
           <div className="photo-grid">
             {PHOTO_SLOTS.map((s) => (
               <PhotoSlot
                 key={s.key}
+                step={s.step}
                 label={s.label}
                 caption={s.caption}
                 Guide={s.Guide}
@@ -1196,7 +1207,7 @@ export default function SellFlow({ demoRequests = null }) {
             value={form.notes}
             onChange={set("notes")}
             placeholder="Minor wear or spine crease..."
-            style={{ minHeight: 58 }}
+            style={{ minHeight: 54 }}
           />
         </div>
 
