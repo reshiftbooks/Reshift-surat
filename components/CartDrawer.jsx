@@ -43,6 +43,7 @@ export default function CartDrawer() {
   const [couponErr, setCouponErr] = useState("");
   const [couponBusy, setCouponBusy] = useState(false);
   const [publicCoupons, setPublicCoupons] = useState([]);
+  const [usedCodes, setUsedCodes] = useState([]);
 
   useEffect(() => {
     document.body.classList.toggle("modal-open", cartOpen);
@@ -72,6 +73,27 @@ export default function CartDrawer() {
           setAddress(data?.[0] || null);
           setShowAddrForm(!data?.[0]);
         });
+
+      // Load coupons already redeemed by this user (1-time use per user)
+      Promise.all([
+        supabase
+          .from("coupon_redemptions")
+          .select("coupon_code")
+          .eq("user_id", session.user.id),
+        supabase
+          .from("orders")
+          .select("coupon_code, status")
+          .eq("user_id", session.user.id)
+          .not("coupon_code", "is", null)
+          .neq("status", "Cancelled"),
+      ]).then(([redRes, ordRes]) => {
+        const codes = new Set();
+        (redRes.data || []).forEach((r) => r.coupon_code && codes.add(r.coupon_code.toUpperCase()));
+        (ordRes.data || []).forEach((o) => o.coupon_code && codes.add(o.coupon_code.toUpperCase()));
+        setUsedCodes([...codes]);
+      });
+    } else {
+      setUsedCodes([]);
     }
   }, [cartOpen, session]);
 
@@ -113,17 +135,52 @@ export default function CartDrawer() {
       setCouponErr("Enter a coupon code first");
       return;
     }
+    if (!session) {
+      setAuthModal("login");
+      pushToast("Sign in first to apply a coupon code", "info");
+      return;
+    }
     if (overrideCode) setCouponInput(code);
+
+    // Quick local check
+    if (usedCodes.includes(code)) {
+      setCoupon(null);
+      setCouponErr(`You have already used "${code}" once`);
+      return;
+    }
+
     setCouponBusy(true);
-    const { data, error } = await supabase
-      .from("coupons")
-      .select("code, discount_amount, min_order, active")
-      .eq("code", code)
-      .maybeSingle();
+    const [{ data, error }, { data: existingRed }, { data: existingOrd }] = await Promise.all([
+      supabase
+        .from("coupons")
+        .select("code, discount_amount, min_order, active")
+        .eq("code", code)
+        .maybeSingle(),
+      supabase
+        .from("coupon_redemptions")
+        .select("id")
+        .eq("user_id", session.user.id)
+        .eq("coupon_code", code)
+        .limit(1),
+      supabase
+        .from("orders")
+        .select("id")
+        .eq("user_id", session.user.id)
+        .eq("coupon_code", code)
+        .neq("status", "Cancelled")
+        .limit(1),
+    ]);
     setCouponBusy(false);
+
     if (error || !data || !data.active) {
       setCoupon(null);
       setCouponErr(`Coupon "${code}" is not valid`);
+      return;
+    }
+    if ((existingRed && existingRed.length > 0) || (existingOrd && existingOrd.length > 0)) {
+      setUsedCodes((prev) => (prev.includes(code) ? prev : [...prev, code]));
+      setCoupon(null);
+      setCouponErr(`You have already used "${code}" — each coupon can only be used once`);
       return;
     }
     if (total < Number(data.min_order)) {
@@ -185,18 +242,43 @@ export default function CartDrawer() {
       pushToast("Save a Surat delivery address first", "error");
       return;
     }
+    const appliedCode = isCouponValidNow ? coupon.code.toUpperCase() : null;
+    if (appliedCode && usedCodes.includes(appliedCode)) {
+      setCoupon(null);
+      setCouponErr(`You have already used "${appliedCode}" once`);
+      pushToast("This coupon has already been used on your account", "error");
+      return;
+    }
+
     setPlacing(true);
     const { data, error } = await supabase.rpc("place_order", {
       p_book_ids: cart.map((b) => b.id),
       p_address_id: address.id,
       p_use_wallet: useWallet && availWallet > 0,
-      p_coupon_code: isCouponValidNow ? coupon.code : null,
+      p_coupon_code: appliedCode,
     });
-    setPlacing(false);
     if (error) {
+      setPlacing(false);
       pushToast(error.message, "error");
       return;
     }
+
+    // Record one-time redemption lock for this user
+    if (appliedCode) {
+      await supabase
+        .from("coupon_redemptions")
+        .upsert(
+          {
+            user_id: session.user.id,
+            coupon_code: appliedCode,
+            order_id: data?.id || null,
+          },
+          { onConflict: "user_id,coupon_code" }
+        );
+      setUsedCodes((prev) => (prev.includes(appliedCode) ? prev : [...prev, appliedCode]));
+    }
+
+    setPlacing(false);
     clearCart();
     setCoupon(null);
     setCouponInput("");
@@ -207,6 +289,10 @@ export default function CartDrawer() {
     setPlaced(data);
     pushToast(`Order ${data.order_code} placed — delivery in 5–7 working days`, "success");
   };
+
+  const availablePublicCoupons = publicCoupons.filter(
+    (pc) => !usedCodes.includes((pc.code || "").toUpperCase())
+  );
 
   return (
     <div className="overlay open" onClick={() => setCartOpen(false)} role="dialog" aria-modal="true" aria-label="Your cart">
@@ -284,7 +370,7 @@ export default function CartDrawer() {
                 </div>
               )}
 
-              {/* Coupon Box (Live Public Offers Only) */}
+              {/* Coupon Box (One-Time Use Per User) */}
               <div className="coupon-box">
                 {isCouponValidNow ? (
                   <div className="coupon-applied">
@@ -322,15 +408,15 @@ export default function CartDrawer() {
                       </button>
                     </div>
                     {couponErr && <div className="err-msg">{couponErr}</div>}
-                    {publicCoupons.length > 0 && (
+                    {availablePublicCoupons.length > 0 && (
                       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-                        {publicCoupons.map((pc) => (
+                        {availablePublicCoupons.map((pc) => (
                           <button
                             key={pc.code}
                             type="button"
                             className="chip-btn"
                             onClick={() => applyCoupon(pc.code)}
-                            title={`Tap to apply ${pc.code}`}
+                            title={`Tap to apply ${pc.code} (1-time use)`}
                           >
                             <strong>{pc.code}</strong> · {inr(pc.discount_amount)} off on {inr(pc.min_order)}+
                           </button>
