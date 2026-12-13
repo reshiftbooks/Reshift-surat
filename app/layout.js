@@ -1,6 +1,7 @@
 import "./globals.css";
 import "./phase2.css";
 import { AppProvider } from "@/lib/AppContext";
+import AnnouncementBar from "@/components/AnnouncementBar";
 import Header from "@/components/Header";
 import BottomNav from "@/components/BottomNav";
 import AuthModal from "@/components/AuthModal";
@@ -39,7 +40,6 @@ export default function RootLayout({ children }) {
           href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700;800&display=swap"
           rel="stylesheet"
         />
-        {/* Apply the saved theme before first paint — avoids a light-mode flash */}
         <script
           dangerouslySetInnerHTML={{
             __html:
@@ -50,6 +50,7 @@ export default function RootLayout({ children }) {
       <body>
         <AppProvider>
           <SWRegister />
+          <AnnouncementBar />
           <Header />
           {children}
           <BottomNav />
