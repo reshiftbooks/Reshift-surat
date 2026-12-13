@@ -112,6 +112,130 @@ function AccordionHeader({ icon, title, subtitle, badge, open, onToggle }) {
   );
 }
 
+function OrderDetailModal({ order, busy, onClose, onResell, onCancel }) {
+  if (!order) return null;
+
+  const cls =
+    order.status === "Delivered"
+      ? "credited"
+      : order.status === "Out for Delivery"
+        ? "counter"
+        : order.status === "Cancelled"
+          ? "rejected"
+          : "pending";
+
+  const items = Array.isArray(order.items) ? order.items : [];
+  const age = Date.now() - new Date(order.created_at).getTime();
+  const cancelLeft = CANCEL_WINDOW_MS - age;
+  const cancellable = order.status === "Order Placed" && cancelLeft > 0;
+  const minsLeft = Math.max(0, Math.ceil(cancelLeft / 60000));
+  const couponDiscount = Number(order.coupon_discount || 0);
+
+  return (
+    <div
+      className="overlay open"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Order ${order.order_code}`}
+    >
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-handle" />
+        <button className="sheet-close" onClick={onClose} aria-label="Close order details">
+          <CloseIcon size={17} />
+        </button>
+
+        <div className="auth-body">
+          <div className="eyebrow">Order {order.order_code}</div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 4 }}>
+            <span className="muted" style={{ fontSize: 12.5 }}>
+              {new Date(order.created_at).toLocaleDateString("en-IN", {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+              })}
+            </span>
+            <span className={`sr-badge ${cls}`}>{order.status}</span>
+          </div>
+
+          <div style={{ marginTop: 14 }}>
+            {items.map((it, i) => {
+              const credit = calcBuybackCredit(it.selling_price, it.condition_grade || "Good");
+              return (
+                <div className="order-item" key={i}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="order-item-title">{it.title}</div>
+                    <div className="meta-line">
+                      {it.author} · {it.language || "English"} · {it.book_code}
+                    </div>
+                  </div>
+                  <strong style={{ fontSize: 13 }}>{inr(it.selling_price)}</strong>
+                  {order.status === "Delivered" && (
+                    <button
+                      type="button"
+                      className="btn btn-emerald btn-sm resell-btn"
+                      onClick={() => onResell(it)}
+                    >
+                      <SellIcon size={13} /> Resell · {inr(credit)}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="cart-summary" style={{ marginTop: 12 }}>
+            <div className="cart-line">
+              <span>Subtotal</span>
+              <span>{inr(order.subtotal)}</span>
+            </div>
+            {couponDiscount > 0 && (
+              <div className="cart-line">
+                <span>Coupon</span>
+                <span className="em">− {inr(couponDiscount)}</span>
+              </div>
+            )}
+            {order.wallet_applied > 0 && (
+              <div className="cart-line">
+                <span>Wallet Applied</span>
+                <span className="em">− {inr(order.wallet_applied)}</span>
+              </div>
+            )}
+            <div className="cart-line grand">
+              <span>Net Payable</span>
+              <span>{inr(order.payable)}</span>
+            </div>
+          </div>
+
+          <div className="listing-addr" style={{ marginTop: 12 }}>
+            <PinIcon size={13} />
+            <span>
+              {order.address?.house}
+              {order.address?.area ? `, ${order.address.area}` : ""} · Surat · {DELIVERY_NOTE}
+            </span>
+          </div>
+
+          {cancellable && (
+            <div className="cancel-row" style={{ marginTop: 12 }}>
+              <div className="muted" style={{ fontSize: 11.5 }}>
+                Free cancellation — {Math.floor(minsLeft / 60)}h {minsLeft % 60}m left
+              </div>
+              <button
+                type="button"
+                className="btn btn-danger-ghost btn-sm"
+                disabled={busy}
+                onClick={() => onCancel(order)}
+              >
+                Cancel Order
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function ProfilePage() {
   const { session, profile, isAdmin, theme, toggleTheme, requireAuth, pushToast, fetchProfile, signOut } = useApp();
   const router = useRouter();
@@ -120,6 +244,7 @@ export default function ProfilePage() {
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [orders, setOrders] = useState(null);
+  const [selectedOrder, setSelectedOrder] = useState(null);
   const [isInstalled, setIsInstalled] = useState(false);
   const [referrals, setReferrals] = useState([]);
   const [activeSection, setActiveSection] = useState(null);
@@ -176,6 +301,7 @@ export default function ProfilePage() {
   };
 
   const resellBook = (item) => {
+    setSelectedOrder(null);
     const credit = calcBuybackCredit(item.selling_price, item.condition_grade || "Good");
     const qs = new URLSearchParams({
       title: item.title || "",
@@ -207,6 +333,7 @@ export default function ProfilePage() {
       return;
     }
     pushToast(`Order ${data} cancelled — wallet refunded`, "success");
+    setSelectedOrder(null);
     await reloadOrders();
     await fetchProfile(session.user.id);
   };
@@ -248,7 +375,7 @@ export default function ProfilePage() {
 
   const shareReferral = () => {
     const text =
-      `Hey! Buy & sell pre-loved books in Surat at up to 60% off on ReShift 📚\n\n` +
+      `Hey! Buy & sell pre-loved books in Surat at up to 60% off on ReShift.\n\n` +
       `Use my referral code *${refCode}* on signup and get *₹25 instant wallet bonus*:\n${shareUrl}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
   };
@@ -328,7 +455,7 @@ export default function ProfilePage() {
       <div className="eyebrow">Account</div>
       <h1 className="page-title">Profile</h1>
 
-      {/* Reader Identity Card (Theme-aware Avatar) */}
+      {/* Reader Identity Card */}
       <div className="panel fade-in">
         <div className="profile-head">
           <div
@@ -353,7 +480,7 @@ export default function ProfilePage() {
         </div>
       </div>
 
-      {/* Admin Quick Access (Visible on Mobile & Desktop for Admin Only) */}
+      {/* Admin Quick Access */}
       {isAdmin && (
         <div
           className="panel"
@@ -364,14 +491,11 @@ export default function ProfilePage() {
           }}
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <span style={{ fontSize: 18 }}>🛡️</span>
-              <div>
-                <strong style={{ fontSize: 14, display: "block" }}>Admin Dashboard</strong>
-                <span className="muted" style={{ fontSize: 11.5 }}>
-                  Manage books, sell requests, orders &amp; offers
-                </span>
-              </div>
+            <div>
+              <strong style={{ fontSize: 14, display: "block" }}>Admin Dashboard</strong>
+              <span className="muted" style={{ fontSize: 11.5 }}>
+                Manage books, sell requests, orders &amp; offers
+              </span>
             </div>
             <button
               type="button"
@@ -384,10 +508,85 @@ export default function ProfilePage() {
         </div>
       )}
 
-      {/* 1. Refer & Earn (Collapsible) */}
+      {/* 1. My Orders (Compact Clickable Rows) */}
       <div className="panel">
         <AccordionHeader
-          icon={<span style={{ fontSize: 18 }}>🎁</span>}
+          icon={<CartIcon size={18} />}
+          title="My Orders"
+          subtitle={
+            orders === null
+              ? "Loading…"
+              : orders.length === 0
+                ? "No orders placed yet"
+                : `${orders.length} order${orders.length > 1 ? "s" : ""} · Tap any order for details`
+          }
+          badge={orders?.length ? <span className="chip">{orders.length}</span> : null}
+          open={activeSection === "orders"}
+          onToggle={() => toggleSection("orders")}
+        />
+
+        {activeSection === "orders" && (
+          <div className="fade-in" style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--line)" }}>
+            {orders === null ? (
+              <PanelSkeleton lines={2} />
+            ) : orders.length === 0 ? (
+              <div className="empty" style={{ padding: "12px 0" }}>
+                <div className="empty-title">No orders yet</div>
+                <p>Free doorstep delivery across Surat in 5–7 working days.</p>
+              </div>
+            ) : (
+              <div className="listing-rows">
+                {orders.map((o) => {
+                  const cls =
+                    o.status === "Delivered"
+                      ? "credited"
+                      : o.status === "Out for Delivery"
+                        ? "counter"
+                        : o.status === "Cancelled"
+                          ? "rejected"
+                          : "pending";
+                  const items = Array.isArray(o.items) ? o.items : [];
+                  const firstTitle = items[0]?.title || `Order ${o.order_code}`;
+                  const extraCount = items.length > 1 ? ` +${items.length - 1} more` : "";
+                  return (
+                    <button
+                      type="button"
+                      key={o.id}
+                      className="listing-row"
+                      onClick={() => setSelectedOrder(o)}
+                    >
+                      <span className="listing-thumb listing-thumb-initial">
+                        {firstTitle.charAt(0).toUpperCase()}
+                      </span>
+                      <span className="listing-main">
+                        <span className="listing-row-title">
+                          {firstTitle}{extraCount}
+                        </span>
+                        <span className="listing-row-meta">
+                          {o.order_code} ·{" "}
+                          {new Date(o.created_at).toLocaleDateString("en-IN", {
+                            day: "numeric",
+                            month: "short",
+                          })}
+                        </span>
+                      </span>
+                      <span className="listing-right">
+                        <span className="listing-payout">{inr(o.payable)}</span>
+                        <span className={`sr-badge ${cls}`}>{o.status}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 2. Refer & Earn */}
+      <div className="panel">
+        <AccordionHeader
+          icon={<span style={{ fontSize: 16, fontWeight: 800 }}>₹</span>}
           title="Refer & Earn ₹50"
           subtitle={
             referrals.length > 0
@@ -434,7 +633,7 @@ export default function ProfilePage() {
         )}
       </div>
 
-      {/* 2. Saved Addresses (Collapsible) */}
+      {/* 3. Saved Addresses */}
       <div className="panel">
         <AccordionHeader
           icon={<PinIcon size={18} />}
@@ -585,129 +784,7 @@ export default function ProfilePage() {
         )}
       </div>
 
-      {/* 3. My Orders (Collapsible) */}
-      <div className="panel">
-        <AccordionHeader
-          icon={<CartIcon size={18} />}
-          title="My Orders"
-          subtitle={
-            orders === null
-              ? "Loading…"
-              : orders.length === 0
-                ? "No orders placed yet"
-                : `Latest: ${orders[0].order_code} (${orders[0].status})`
-          }
-          badge={orders?.length ? <span className="chip">{orders.length}</span> : null}
-          open={activeSection === "orders"}
-          onToggle={() => toggleSection("orders")}
-        />
-
-        {activeSection === "orders" && (
-          <div className="fade-in" style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--line)" }}>
-            {orders === null ? (
-              <PanelSkeleton lines={2} />
-            ) : orders.length === 0 ? (
-              <div className="empty" style={{ padding: "12px 0" }}>
-                <div className="empty-title">No orders yet</div>
-                <p>Free doorstep delivery across Surat in 5–7 working days.</p>
-              </div>
-            ) : (
-              orders.map((o) => {
-                const cls =
-                  o.status === "Delivered"
-                    ? "credited"
-                    : o.status === "Out for Delivery"
-                      ? "counter"
-                      : o.status === "Cancelled"
-                        ? "rejected"
-                        : "pending";
-                const items = Array.isArray(o.items) ? o.items : [];
-                const age = Date.now() - new Date(o.created_at).getTime();
-                const cancelLeft = CANCEL_WINDOW_MS - age;
-                const cancellable = o.status === "Order Placed" && cancelLeft > 0;
-                const minsLeft = Math.max(0, Math.ceil(cancelLeft / 60000));
-                const couponDiscount = Number(o.coupon_discount || 0);
-                return (
-                  <div key={o.id} className="order-card">
-                    <div className="listing-head">
-                      <div style={{ minWidth: 0 }}>
-                        <div className="inv-title">Order {o.order_code}</div>
-                        <div className="meta-line">
-                          {new Date(o.created_at).toLocaleDateString("en-IN", {
-                            day: "numeric",
-                            month: "short",
-                            year: "numeric",
-                          })}{" "}
-                          · {items.length} book{items.length > 1 ? "s" : ""}
-                        </div>
-                      </div>
-                      <span className={`sr-badge ${cls}`}>{o.status}</span>
-                    </div>
-                    {items.map((it, i) => {
-                      const credit = calcBuybackCredit(it.selling_price, it.condition_grade || "Good");
-                      return (
-                        <div className="order-item" key={i}>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div className="order-item-title">{it.title}</div>
-                            <div className="meta-line">
-                              {it.author} · {it.language || "English"} · {it.book_code}
-                            </div>
-                          </div>
-                          <strong style={{ fontSize: 13 }}>{inr(it.selling_price)}</strong>
-                          {o.status === "Delivered" && (
-                            <button
-                              className="btn btn-emerald btn-sm resell-btn"
-                              onClick={() => resellBook(it)}
-                            >
-                              <SellIcon size={14} /> Resell · {inr(credit)}
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                    <div className="listing-amounts">
-                      <span>Subtotal: <strong>{inr(o.subtotal)}</strong></span>
-                      {couponDiscount > 0 && (
-                        <span>Coupon: <strong className="em">− {inr(couponDiscount)}</strong></span>
-                      )}
-                      {o.wallet_applied > 0 && (
-                        <span>Wallet: <strong className="em">− {inr(o.wallet_applied)}</strong></span>
-                      )}
-                      <span>
-                        Net Payable:{" "}
-                        <strong style={{ color: "var(--emerald-deep)" }}>{inr(o.payable)}</strong>
-                      </span>
-                    </div>
-                    <div className="listing-addr">
-                      <PinIcon size={13} />
-                      <span>
-                        {o.address?.house}
-                        {o.address?.area ? `, ${o.address.area}` : ""} · Surat · {DELIVERY_NOTE}
-                      </span>
-                    </div>
-                    {cancellable && (
-                      <div className="cancel-row">
-                        <div className="muted" style={{ fontSize: 11.5 }}>
-                          Free cancellation — {Math.floor(minsLeft / 60)}h {minsLeft % 60}m left
-                        </div>
-                        <button
-                          className="btn btn-danger-ghost btn-sm"
-                          disabled={busy}
-                          onClick={() => cancelOrder(o)}
-                        >
-                          Cancel Order
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* 4. Help & Support (Collapsible) */}
+      {/* 4. Help & Support */}
       <div className="panel">
         <AccordionHeader
           icon={<ChatIcon size={18} />}
@@ -767,7 +844,7 @@ export default function ProfilePage() {
         )}
       </div>
 
-      {/* 5. Appearance (Theme Toggle Moved Here from Header) */}
+      {/* 5. Appearance */}
       <div className="panel" style={{ padding: "12px 16px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -801,6 +878,15 @@ export default function ProfilePage() {
       <button className="btn btn-danger-ghost btn-block mt-14" onClick={signOut}>
         <LogoutIcon size={17} /> Sign Out
       </button>
+
+      {/* Order Detail Bottom Sheet */}
+      <OrderDetailModal
+        order={selectedOrder}
+        busy={busy}
+        onClose={() => setSelectedOrder(null)}
+        onResell={resellBook}
+        onCancel={cancelOrder}
+      />
     </main>
   );
 }
