@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { supabase, STORAGE_BUCKET } from "@/lib/supabase";
 import {
   inr,
   SELL_TIERS,
@@ -55,20 +55,54 @@ function buildWaLink(mobile, text) {
   return `https://api.whatsapp.com/send?phone=91${clean}&text=${encodeURIComponent(text)}`;
 }
 
-// Calls secure server-side OpenAI Studio route (/api/studio-cover)
+// Direct OpenAI Studio Cover Generator + Supabase Upload
 async function polishCoverAndUpload(imageUrl, requestId) {
   if (!imageUrl) return { url: null, enhanced: false };
   try {
-    const res = await fetch("/api/studio-cover", {
+    const apiKey = (process.env.NEXT_PUBLIC_OPENAI_API_KEY || "").trim();
+    if (!apiKey) return { url: imageUrl, enhanced: false };
+
+    const imgRes = await fetch(imageUrl);
+    if (!imgRes.ok) return { url: imageUrl, enhanced: false };
+    const imgBlob = await imgRes.blob();
+
+    const prompt =
+      "Professional e-commerce studio product photograph of this exact book cover. " +
+      "Keep the exact title, author name, typography, illustrations, colors, and cover layout identical to the reference image. " +
+      "Straighten the book into a clean, centered, upright front-facing angle (3:4 portrait framing) standing slightly angled on a minimal matte pale sage-mint studio surface (#E9F2EE) with a soft natural contact shadow beneath it. " +
+      "Remove any hands, fingers, floor, table clutter, glare, harsh reflections, shadows, or surface marks so the book looks crisp, evenly lit, and uniform with a clean e-commerce catalog.";
+
+    const fd = new FormData();
+    fd.append("model", "gpt-image-1");
+    fd.append("image", imgBlob, "book.jpg");
+    fd.append("prompt", prompt);
+    fd.append("size", "1024x1536");
+    fd.append("quality", "medium");
+
+    const aiRes = await fetch("https://api.openai.com/v1/images/edits", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ imageUrl, requestId }),
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body: fd,
     });
-    const data = await res.json();
-    if (res.ok && data?.url) {
-      return { url: data.url, enhanced: true };
+
+    const aiJson = await aiRes.json();
+    if (!aiRes.ok || !aiJson?.data?.[0]?.b64_json) {
+      return { url: imageUrl, enhanced: false };
     }
-    return { url: imageUrl, enhanced: false };
+
+    const byteChars = atob(aiJson.data[0].b64_json);
+    const byteNums = new Array(byteChars.length);
+    for (let i = 0; i < byteChars.length; i++) byteNums[i] = byteChars.charCodeAt(i);
+    const studioBlob = new Blob([new Uint8Array(byteNums)], { type: "image/jpeg" });
+
+    const filePath = `catalog-polished/${requestId || "book"}-${Date.now()}.jpg`;
+    const { error: upErr } = await supabase.storage
+      .from(STORAGE_BUCKET)
+      .upload(filePath, studioBlob, { contentType: "image/jpeg", upsert: true });
+    if (upErr) return { url: imageUrl, enhanced: false };
+
+    const { data: pub } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(filePath);
+    return { url: pub.publicUrl, enhanced: true };
   } catch {
     return { url: imageUrl, enhanced: false };
   }
