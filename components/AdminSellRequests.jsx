@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { supabase, STORAGE_BUCKET } from "@/lib/supabase";
 import {
   inr,
   SELL_TIERS,
@@ -55,21 +55,41 @@ function buildWaLink(mobile, text) {
   return `https://api.whatsapp.com/send?phone=91${clean}&text=${encodeURIComponent(text)}`;
 }
 
-// Calls server-side Photoroom Studio API (/api/studio-cover)
-// Keeps book 100% untouched, strips background, adds studio shadow & backdrop
+// Direct Photoroom Studio Polish + Supabase Upload (No backend route needed)
 async function polishCoverAndUpload(imageUrl, requestId) {
   if (!imageUrl) return { url: null, enhanced: false };
   try {
-    const res = await fetch("/api/studio-cover", {
+    const apiKey = (process.env.NEXT_PUBLIC_PHOTOROOM_API_KEY || "").trim();
+    if (!apiKey) return { url: imageUrl, enhanced: false };
+
+    const imgRes = await fetch(imageUrl);
+    if (!imgRes.ok) return { url: imageUrl, enhanced: false };
+    const imgBlob = await imgRes.blob();
+
+    const fd = new FormData();
+    fd.append("imageFile", imgBlob, "book.jpg");
+    fd.append("background.color", "F2F6F4");
+    fd.append("shadow.mode", "ai.soft");
+    fd.append("padding", "0.12");
+    fd.append("outputSize", "600x800");
+    fd.append("export.format", "jpg");
+
+    const prRes = await fetch("https://image-api.photoroom.com/v2/edit", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ imageUrl, requestId }),
+      headers: { "x-api-key": apiKey },
+      body: fd,
     });
-    const data = await res.json();
-    if (res.ok && data.url) {
-      return { url: data.url, enhanced: Boolean(data.enhanced) };
-    }
-    return { url: imageUrl, enhanced: false };
+    if (!prRes.ok) return { url: imageUrl, enhanced: false };
+
+    const studioBlob = await prRes.blob();
+    const filePath = `catalog-polished/${requestId || "book"}-${Date.now()}.jpg`;
+    const { error: upErr } = await supabase.storage
+      .from(STORAGE_BUCKET)
+      .upload(filePath, studioBlob, { contentType: "image/jpeg", upsert: true });
+    if (upErr) return { url: imageUrl, enhanced: false };
+
+    const { data: pub } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(filePath);
+    return { url: pub.publicUrl, enhanced: true };
   } catch {
     return { url: imageUrl, enhanced: false };
   }
@@ -385,7 +405,6 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
     { key: "side", label: "3. Side / Edges", src: req.photo_side },
   ].filter((p) => p.src);
 
-  // ONE-CLICK APPROVE + PHOTOROOM STUDIO POLISH TO LIVE CATALOG
   const oneClickApproveAndPublish = async (customOverride = null) => {
     if (busy) return;
     setBusy(true);
@@ -416,14 +435,12 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
             ? calcBuybackWallet(sellingPriceNum, req.condition_grade)
             : Number(req.payout || calcPayout(estAmazon, req.condition_grade) || 0);
 
-      // 1. Run Photoroom Studio API (falls back safely to req.photo_front if quota/net issue)
       const studio = await polishCoverAndUpload(req.photo_front, req.id);
       const finalCover = studio.url || req.photo_front;
 
       let publishedBookId = req.published_book_id || null;
       let publishedBookCode = null;
 
-      // 2. Call RPC if available
       const { data: rpcCode, error: rpcErr } = await supabase.rpc("publish_approved_book", {
         p_request_id: req.id,
         p_cover_url: finalCover,
@@ -449,7 +466,6 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
         publishedBookId = srRow?.published_book_id || publishedBookId;
       }
 
-      // 3. Force status = "Available" & update cover/price in books table
       if (publishedBookId) {
         const { error: updErr } = await supabase
           .from("books")
@@ -467,7 +483,6 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
         if (updErr) publishedBookId = null;
       }
 
-      // 4. Direct insert fallback so it ALWAYS goes live in Catalog immediately
       if (!publishedBookId) {
         const { data: insertedBook, error: insErr } = await supabase
           .from("books")
@@ -493,7 +508,6 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
         publishedBookCode = insertedBook.book_code;
       }
 
-      // 5. Mark sell request Approved & linked
       await supabase
         .from("sell_requests")
         .update({
