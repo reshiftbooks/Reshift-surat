@@ -239,34 +239,71 @@ export default function AdminPage() {
   const polishBookCover = async (form, updateFormCover) => {
     setPolishing(true);
     try {
-      let sourceUrl =
-        (Array.isArray(form.actual_photos) && form.actual_photos[0]) || form.cover_url;
-      if (form.cover_file) {
-        sourceUrl = await uploadCover(form.cover_file);
-      }
-      if (!sourceUrl) {
-        pushToast("No cover image found to polish", "error");
+      const apiKey = (process.env.NEXT_PUBLIC_OPENAI_API_KEY || "").trim();
+      if (!apiKey) {
+        pushToast("Add NEXT_PUBLIC_OPENAI_API_KEY in Vercel first", "error");
         return;
       }
 
-      const res = await fetch("/api/studio-cover", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ imageUrl: sourceUrl, requestId: form.book_code || form.id }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data?.url) {
-        throw new Error(data?.error || "Studio generation failed");
+      let imgBlob = form.cover_file || null;
+      if (!imgBlob) {
+        const sourceUrl =
+          (Array.isArray(form.actual_photos) && form.actual_photos[0]) || form.cover_url;
+        if (!sourceUrl) {
+          pushToast("No cover image found to polish", "error");
+          return;
+        }
+        const imgRes = await fetch(sourceUrl);
+        if (!imgRes.ok) throw new Error("Could not load original cover image");
+        imgBlob = await imgRes.blob();
       }
+
+      const prompt =
+        "Professional e-commerce studio product photograph of this exact book cover. " +
+        "Keep the exact title, author name, typography, illustrations, colors, and cover layout identical to the reference image. " +
+        "Straighten the book into a clean, centered, upright front-facing angle (3:4 portrait framing) standing slightly angled on a minimal matte pale sage-mint studio surface (#E9F2EE) with a soft natural contact shadow beneath it. " +
+        "Remove any hands, fingers, floor, table clutter, glare, harsh reflections, shadows, or surface marks so the book looks crisp, evenly lit, and uniform with a clean e-commerce catalog.";
+
+      const fd = new FormData();
+      fd.append("model", "gpt-image-1");
+      fd.append("image", imgBlob, "book.jpg");
+      fd.append("prompt", prompt);
+      fd.append("size", "1024x1536");
+      fd.append("quality", "medium");
+
+      const aiRes = await fetch("https://api.openai.com/v1/images/edits", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}` },
+        body: fd,
+      });
+
+      const aiJson = await aiRes.json();
+      if (!aiRes.ok || !aiJson?.data?.[0]?.b64_json) {
+        throw new Error(aiJson?.error?.message || "Studio generation failed");
+      }
+
+      const byteChars = atob(aiJson.data[0].b64_json);
+      const byteNums = new Array(byteChars.length);
+      for (let i = 0; i < byteChars.length; i++) byteNums[i] = byteChars.charCodeAt(i);
+      const studioBlob = new Blob([new Uint8Array(byteNums)], { type: "image/jpeg" });
+
+      const filePath = `catalog-polished/${form.book_code || form.id}-${Date.now()}.jpg`;
+      const { error: upErr } = await supabase.storage
+        .from(STORAGE_BUCKET)
+        .upload(filePath, studioBlob, { contentType: "image/jpeg", upsert: true });
+      if (upErr) throw upErr;
+
+      const { data: pub } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(filePath);
+      const newUrl = pub.publicUrl;
 
       const { error: dbErr } = await supabase
         .from("books")
-        .update({ cover_url: data.url })
+        .update({ cover_url: newUrl })
         .eq("id", form.id);
       if (dbErr) throw dbErr;
 
-      updateFormCover(data.url);
-      setEditBook((prev) => (prev ? { ...prev, cover_url: data.url } : null));
+      updateFormCover(newUrl);
+      setEditBook((prev) => (prev ? { ...prev, cover_url: newUrl } : null));
       pushToast("Studio Cover generated & live in Catalog!", "success");
       await loadBooks();
     } catch (e) {
