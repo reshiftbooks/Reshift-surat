@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { supabase } from "@/lib/supabase";
 
 export async function POST(req) {
   try {
@@ -13,14 +13,12 @@ export async function POST(req) {
       return NextResponse.json({ url: imageUrl, enhanced: false, reason: "no_key" });
     }
 
-    // 1. Download seller's original photo
     const imgRes = await fetch(imageUrl);
     if (!imgRes.ok) {
       return NextResponse.json({ url: imageUrl, enhanced: false, reason: "fetch_failed" });
     }
     const imgBlob = await imgRes.blob();
 
-    // 2. Send to Photoroom Image Editing API (keeps book 100% untouched, strips background, adds studio shadow & backdrop)
     const formData = new FormData();
     formData.append("imageFile", imgBlob, "book.jpg");
     formData.append("background.color", "F2F6F4");
@@ -42,12 +40,6 @@ export async function POST(req) {
     }
 
     const studioBuffer = await prRes.arrayBuffer();
-
-    // 3. Save studio image permanently in Supabase Storage
-    const supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-    );
 
     const filePath = `catalog-polished/${requestId || "book"}-${Date.now()}.jpg`;
     const { error: upErr } = await supabase.storage
