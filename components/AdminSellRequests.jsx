@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { supabase, STORAGE_BUCKET } from "@/lib/supabase";
+import { supabase } from "@/lib/supabase";
 import {
   inr,
   SELL_TIERS,
@@ -55,41 +55,20 @@ function buildWaLink(mobile, text) {
   return `https://api.whatsapp.com/send?phone=91${clean}&text=${encodeURIComponent(text)}`;
 }
 
-// Direct Photoroom Studio Polish + Supabase Upload (No backend route needed)
+// Calls secure server-side OpenAI Studio route (/api/studio-cover)
 async function polishCoverAndUpload(imageUrl, requestId) {
   if (!imageUrl) return { url: null, enhanced: false };
   try {
-    const apiKey = (process.env.NEXT_PUBLIC_PHOTOROOM_API_KEY || "").trim();
-    if (!apiKey) return { url: imageUrl, enhanced: false };
-
-    const imgRes = await fetch(imageUrl);
-    if (!imgRes.ok) return { url: imageUrl, enhanced: false };
-    const imgBlob = await imgRes.blob();
-
-    const fd = new FormData();
-    fd.append("imageFile", imgBlob, "book.jpg");
-    fd.append("background.color", "F2F6F4");
-    fd.append("shadow.mode", "ai.soft");
-    fd.append("padding", "0.12");
-    fd.append("outputSize", "600x800");
-    fd.append("export.format", "jpg");
-
-    const prRes = await fetch("https://image-api.photoroom.com/v2/edit", {
+    const res = await fetch("/api/studio-cover", {
       method: "POST",
-      headers: { "x-api-key": apiKey },
-      body: fd,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ imageUrl, requestId }),
     });
-    if (!prRes.ok) return { url: imageUrl, enhanced: false };
-
-    const studioBlob = await prRes.blob();
-    const filePath = `catalog-polished/${requestId || "book"}-${Date.now()}.jpg`;
-    const { error: upErr } = await supabase.storage
-      .from(STORAGE_BUCKET)
-      .upload(filePath, studioBlob, { contentType: "image/jpeg", upsert: true });
-    if (upErr) return { url: imageUrl, enhanced: false };
-
-    const { data: pub } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(filePath);
-    return { url: pub.publicUrl, enhanced: true };
+    const data = await res.json();
+    if (res.ok && data?.url) {
+      return { url: data.url, enhanced: true };
+    }
+    return { url: imageUrl, enhanced: false };
   } catch {
     return { url: imageUrl, enhanced: false };
   }
@@ -362,7 +341,7 @@ function OptionalOverrideEditor({ req, onPublish, busy }) {
             })
           }
         >
-          {busy ? "Polishing & Publishing…" : "Save & Publish Live"}
+          {busy ? "Generating Studio Cover…" : "Save & Publish Live"}
         </button>
       </div>
     </div>
@@ -408,7 +387,7 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
   const oneClickApproveAndPublish = async (customOverride = null) => {
     if (busy) return;
     setBusy(true);
-    pushToast("Polishing cover & publishing to Catalog…", "info");
+    pushToast("Generating studio cover & publishing to Catalog…", "info");
     try {
       const mrpBase = Number(req.verified_mrp || req.printed_mrp || 0);
       const estAmazon =
@@ -800,7 +779,7 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
             disabled={busy}
             onClick={() => oneClickApproveAndPublish()}
           >
-            <CheckIcon size={15} /> {busy ? "Polishing & Publishing…" : "Approve & Publish Live"}
+            <CheckIcon size={15} /> {busy ? "Generating Studio Cover…" : "Approve & Publish Live"}
           </button>
           <button
             type="button"
