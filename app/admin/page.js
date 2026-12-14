@@ -26,7 +26,7 @@ const EMPTY_BOOK = {
   cover_file: null,
 };
 
-function BookForm({ initial, onSubmit, busy, submitLabel }) {
+function BookForm({ initial, onSubmit, busy, submitLabel, onPolishCover, polishing }) {
   const [form, setForm] = useState(initial);
   const [errors, setErrors] = useState({});
 
@@ -124,8 +124,26 @@ function BookForm({ initial, onSubmit, busy, submitLabel }) {
             </>
           )}
         </label>
+
+        {onPolishCover && (form.cover_url || form.cover_file) && (
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 8, gap: 8 }}>
+            <span style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>
+              {form.cover_url?.includes("res.cloudinary.com")
+                ? "✓ Studio polished"
+                : "Remove background & studio frame"}
+            </span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={busy || polishing}
+              onClick={() => onPolishCover(form, (newUrl) => setForm((f) => ({ ...f, cover_url: newUrl, cover_file: null })))}
+            >
+              {polishing ? "Polishing…" : "✨ Polish Cover"}
+            </button>
+          </div>
+        )}
       </div>
-      <button className="btn btn-emerald btn-block" disabled={busy}>
+      <button className="btn btn-emerald btn-block" disabled={busy || polishing}>
         {busy ? "Working…" : submitLabel}
       </button>
     </form>
@@ -142,6 +160,7 @@ export default function AdminPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [editBook, setEditBook] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [polishing, setPolishing] = useState(false);
   const [tab, setTab] = useState("inventory");
   const [pendingCount, setPendingCount] = useState(0);
   const [openOrders, setOpenOrders] = useState(0);
@@ -217,6 +236,52 @@ export default function AdminPage() {
     return data.publicUrl;
   };
 
+  const polishBookCover = async (form, updateFormCover) => {
+    setPolishing(true);
+    try {
+      // Use original seller photo from actual_photos[0] if available so re-polishing always uses crisp source
+      let sourceUrl =
+        (Array.isArray(form.actual_photos) && form.actual_photos[0]) || form.cover_url;
+
+      if (form.cover_file) {
+        sourceUrl = await uploadCover(form.cover_file);
+      }
+
+      if (!sourceUrl) {
+        pushToast("No cover image found to polish", "error");
+        return;
+      }
+
+      const res = await fetch("/api/studio-cover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageUrl: sourceUrl, requestId: form.book_code || form.id }),
+      });
+      const data = await res.json();
+
+      if (!res.ok || !data.enhanced || !data.url) {
+        pushToast("AI polish skipped (check Cloudinary key/limit)", "error");
+        return;
+      }
+
+      // Update live book immediately in database
+      const { error } = await supabase
+        .from("books")
+        .update({ cover_url: data.url })
+        .eq("id", form.id);
+      if (error) throw error;
+
+      updateFormCover(data.url);
+      setEditBook((prev) => (prev ? { ...prev, cover_url: data.url } : null));
+      pushToast("Cover polished & updated live!", "success");
+      await loadBooks();
+    } catch (e) {
+      pushToast(e.message || "Polish failed", "error");
+    } finally {
+      setPolishing(false);
+    }
+  };
+
   const addBook = async (form) => {
     setBusy(true);
     try {
@@ -262,6 +327,8 @@ export default function AdminPage() {
       };
       if (form.cover_file) {
         patch.cover_url = await uploadCover(form.cover_file);
+      } else if (form.cover_url) {
+        patch.cover_url = form.cover_url;
       }
       const { error } = await supabase.from("books").update(patch).eq("id", form.id);
       if (error) {
@@ -507,6 +574,8 @@ export default function AdminPage() {
                 onSubmit={saveEdit}
                 busy={busy}
                 submitLabel="Save Changes"
+                onPolishCover={polishBookCover}
+                polishing={polishing}
               />
             </div>
           </div>
