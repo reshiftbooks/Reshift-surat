@@ -128,7 +128,7 @@ function BookForm({ initial, onSubmit, busy, submitLabel, onPolishCover, polishi
         {onPolishCover && (form.cover_url || form.cover_file) && (
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 8, gap: 8 }}>
             <span style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>
-              {form.cover_url?.includes("res.cloudinary.com")
+              {form.cover_url?.includes("catalog-polished")
                 ? "✓ Studio polished"
                 : "Remove background & studio frame"}
             </span>
@@ -239,40 +239,62 @@ export default function AdminPage() {
   const polishBookCover = async (form, updateFormCover) => {
     setPolishing(true);
     try {
-      // Use original seller photo from actual_photos[0] if available so re-polishing always uses crisp source
-      let sourceUrl =
-        (Array.isArray(form.actual_photos) && form.actual_photos[0]) || form.cover_url;
-
-      if (form.cover_file) {
-        sourceUrl = await uploadCover(form.cover_file);
-      }
-
-      if (!sourceUrl) {
-        pushToast("No cover image found to polish", "error");
+      const apiKey = (process.env.NEXT_PUBLIC_PHOTOROOM_API_KEY || "").trim();
+      if (!apiKey) {
+        pushToast("Add NEXT_PUBLIC_PHOTOROOM_API_KEY in Vercel first", "error");
         return;
       }
 
-      const res = await fetch("/api/studio-cover", {
+      let imgBlob = form.cover_file || null;
+      if (!imgBlob) {
+        const sourceUrl =
+          (Array.isArray(form.actual_photos) && form.actual_photos[0]) || form.cover_url;
+        if (!sourceUrl) {
+          pushToast("No cover image found to polish", "error");
+          return;
+        }
+        const imgRes = await fetch(sourceUrl);
+        if (!imgRes.ok) throw new Error("Could not load original cover image");
+        imgBlob = await imgRes.blob();
+      }
+
+      const fd = new FormData();
+      fd.append("imageFile", imgBlob, "book.jpg");
+      fd.append("background.color", "F2F6F4");
+      fd.append("shadow.mode", "ai.soft");
+      fd.append("padding", "0.12");
+      fd.append("outputSize", "600x800");
+      fd.append("export.format", "jpg");
+
+      const prRes = await fetch("https://image-api.photoroom.com/v2/edit", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ imageUrl: sourceUrl, requestId: form.book_code || form.id }),
+        headers: { "x-api-key": apiKey },
+        body: fd,
       });
-      const data = await res.json();
 
-      if (!res.ok || !data.enhanced || !data.url) {
-        pushToast("AI polish skipped (check Cloudinary key/limit)", "error");
-        return;
+      if (!prRes.ok) {
+        const errTxt = await prRes.text();
+        throw new Error(`Photoroom API (${prRes.status}): ${errTxt.slice(0, 80)}`);
       }
 
-      // Update live book immediately in database
-      const { error } = await supabase
-        .from("books")
-        .update({ cover_url: data.url })
-        .eq("id", form.id);
-      if (error) throw error;
+      const studioBlob = await prRes.blob();
+      const filePath = `catalog-polished/${form.book_code || form.id}-${Date.now()}.jpg`;
+      const { error: upErr } = await supabase.storage
+        .from(STORAGE_BUCKET)
+        .upload(filePath, studioBlob, { contentType: "image/jpeg", upsert: true });
+      if (upErr) throw upErr;
 
-      updateFormCover(data.url);
-      setEditBook((prev) => (prev ? { ...prev, cover_url: data.url } : null));
+      const { data: pub } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(filePath);
+      const newUrl = pub.publicUrl;
+
+      const { error: dbErr } = await supabase
+        .from("books")
+        .update({ cover_url: newUrl })
+        .eq("id", form.id);
+      if (dbErr) throw dbErr;
+
+      updateFormCover(newUrl);
+      setEditBook((prev) => (prev ? { ...prev, cover_url: newUrl } : null));
       pushToast("Cover polished & updated live!", "success");
       await loadBooks();
     } catch (e) {
