@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { removeBackground } from "@imgly/background-removal";
 import { supabase } from "@/lib/supabase";
 import {
   inr,
@@ -56,150 +55,23 @@ function buildWaLink(mobile, text) {
   return `https://api.whatsapp.com/send?phone=91${clean}&text=${encodeURIComponent(text)}`;
 }
 
-// Real AI Background Removal + Auto-Straighten + ReShift Studio Lighting (100% Free & Unlimited)
+// Calls server-side Photoroom Studio API (/api/studio-cover)
+// Keeps book 100% untouched, strips background, adds studio shadow & backdrop
 async function polishCoverAndUpload(imageUrl, requestId) {
-  if (!imageUrl) return null;
+  if (!imageUrl) return { url: null, enhanced: false };
   try {
-    // 1. Fetch seller photo
-    const res = await fetch(imageUrl, { mode: "cors" });
-    if (!res.ok) throw new Error("Fetch failed");
-    const srcBlob = await res.blob();
-
-    // 2. Run neural AI background removal (strips floor, hands, bedsheets; keeps 100% real book)
-    const cutoutBlob = await removeBackground(srcBlob, {
-      output: { format: "image/png", quality: 0.95 },
+    const res = await fetch("/api/studio-cover", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ imageUrl, requestId }),
     });
-    const cutoutUrl = URL.createObjectURL(cutoutBlob);
-
-    // 3. Auto-crop transparent edges, straighten tilt, and place on ReShift Studio Stage
-    const studioBlob = await new Promise((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const tmp = document.createElement("canvas");
-          tmp.width = img.width;
-          tmp.height = img.height;
-          const tctx = tmp.getContext("2d");
-          tctx.drawImage(img, 0, 0);
-          const { data, width, height } = tctx.getImageData(0, 0, tmp.width, tmp.height);
-
-          let minX = width, minY = height, maxX = 0, maxY = 0;
-          for (let y = 0; y < height; y++) {
-            for (let x = 0; x < width; x++) {
-              const alpha = data[(y * width + x) * 4 + 3];
-              if (alpha > 25) {
-                if (x < minX) minX = x;
-                if (x > maxX) maxX = x;
-                if (y < minY) minY = y;
-                if (y > maxY) maxY = y;
-              }
-            }
-          }
-
-          if (maxX <= minX || maxY <= minY) {
-            minX = 0; minY = 0; maxX = width; maxY = height;
-          }
-
-          const cropW = maxX - minX;
-          const cropH = maxY - minY;
-
-          // Estimate minor tilt angle from top edge and auto-level up to ±12°
-          let leftTopY = maxY, rightTopY = maxY;
-          const band = Math.max(4, Math.floor(cropW * 0.15));
-          for (let y = minY; y <= maxY; y++) {
-            for (let x = minX; x < minX + band; x++) {
-              if (data[(y * width + x) * 4 + 3] > 40) { leftTopY = Math.min(leftTopY, y); break; }
-            }
-            for (let x = maxX - band; x <= maxX; x++) {
-              if (data[(y * width + x) * 4 + 3] > 40) { rightTopY = Math.min(rightTopY, y); break; }
-            }
-          }
-          const rawAngle = Math.atan2(rightTopY - leftTopY, cropW - band);
-          const fixAngle = Math.abs(rawAngle) < 0.22 ? -rawAngle : 0;
-
-          // Final ReShift Studio Canvas (3:4 e-commerce book ratio)
-          const W = 600;
-          const H = 800;
-          const canvas = document.createElement("canvas");
-          canvas.width = W;
-          canvas.height = H;
-          const ctx = canvas.getContext("2d");
-
-          // Clean ReShift signature studio backdrop
-          const bgGrad = ctx.createRadialGradient(W * 0.5, H * 0.42, 40, W * 0.5, H * 0.5, H * 0.72);
-          bgGrad.addColorStop(0, "#ffffff");
-          bgGrad.addColorStop(0.65, "#f2f6f4");
-          bgGrad.addColorStop(1, "#e3ece8");
-          ctx.fillStyle = bgGrad;
-          ctx.fillRect(0, 0, W, H);
-
-          const targetH = Math.round(H * 0.74);
-          const scale = Math.min((W * 0.72) / cropW, targetH / cropH);
-          const drawW = Math.round(cropW * scale);
-          const drawH = Math.round(cropH * scale);
-          const cx = W / 2;
-          const cy = H * 0.49;
-
-          // Soft grounded studio shadow under the book
-          ctx.save();
-          ctx.fillStyle = "rgba(14, 32, 24, 0.16)";
-          ctx.filter = "blur(14px)";
-          ctx.beginPath();
-          ctx.ellipse(cx, cy + drawH / 2 + 8, drawW * 0.44, 14, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-
-          // Draw straightened, studio-lit book cutout
-          ctx.save();
-          ctx.translate(cx, cy);
-          ctx.rotate(fixAngle);
-          ctx.shadowColor = "rgba(15, 28, 22, 0.22)";
-          ctx.shadowBlur = 24;
-          ctx.shadowOffsetX = 0;
-          ctx.shadowOffsetY = 12;
-          ctx.filter = "contrast(1.06) brightness(1.03) saturate(1.04)";
-          ctx.drawImage(
-            img,
-            minX,
-            minY,
-            cropW,
-            cropH,
-            -drawW / 2,
-            -drawH / 2,
-            drawW,
-            drawH
-          );
-          ctx.restore();
-
-          URL.revokeObjectURL(cutoutUrl);
-          canvas.toBlob(
-            (b) => (b ? resolve(b) : reject(new Error("Studio export failed"))),
-            "image/jpeg",
-            0.93
-          );
-        } catch (err) {
-          URL.revokeObjectURL(cutoutUrl);
-          reject(err);
-        }
-      };
-      img.onerror = () => {
-        URL.revokeObjectURL(cutoutUrl);
-        reject(new Error("Cutout load failed"));
-      };
-      img.src = cutoutUrl;
-    });
-
-    // 4. Save permanently in Supabase storage
-    const filePath = `catalog-polished/${requestId}-${Date.now()}.jpg`;
-    const { error: upErr } = await supabase.storage
-      .from("sell-submissions")
-      .upload(filePath, studioBlob, { contentType: "image/jpeg", upsert: true });
-
-    if (upErr) throw upErr;
-    const { data: pub } = supabase.storage.from("sell-submissions").getPublicUrl(filePath);
-    return pub?.publicUrl || imageUrl;
+    const data = await res.json();
+    if (res.ok && data.url) {
+      return { url: data.url, enhanced: Boolean(data.enhanced) };
+    }
+    return { url: imageUrl, enhanced: false };
   } catch {
-    return imageUrl;
+    return { url: imageUrl, enhanced: false };
   }
 }
 
@@ -340,7 +212,6 @@ function CounterEditor({ req, refMrp, onDone }) {
   );
 }
 
-// Optional lightweight editor ONLY if admin ever wants to override price/language before approving
 function OptionalOverrideEditor({ req, onPublish, busy }) {
   const mrpBase = Number(req.verified_mrp || req.printed_mrp || 0);
   const initialAmazon = Number(req.reference_mrp || 0) || (mrpBase ? estimateAmazonPrice(mrpBase, req.language || "English") : 0);
@@ -471,7 +342,7 @@ function OptionalOverrideEditor({ req, onPublish, busy }) {
             })
           }
         >
-          {busy ? "AI Polishing & Publishing…" : "Save & Publish Live"}
+          {busy ? "Polishing & Publishing…" : "Save & Publish Live"}
         </button>
       </div>
     </div>
@@ -514,11 +385,11 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
     { key: "side", label: "3. Side / Edges", src: req.photo_side },
   ].filter((p) => p.src);
 
-  // ONE-CLICK APPROVE + REAL AI BACKGROUND REMOVAL & AUTO-STRAIGHTEN TO LIVE CATALOG
+  // ONE-CLICK APPROVE + PHOTOROOM STUDIO POLISH TO LIVE CATALOG
   const oneClickApproveAndPublish = async (customOverride = null) => {
     if (busy) return;
     setBusy(true);
-    pushToast("AI removing background & straightening cover…", "info");
+    pushToast("Polishing cover & publishing to Catalog…", "info");
     try {
       const mrpBase = Number(req.verified_mrp || req.printed_mrp || 0);
       const estAmazon =
@@ -545,9 +416,9 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
             ? calcBuybackWallet(sellingPriceNum, req.condition_grade)
             : Number(req.payout || calcPayout(estAmazon, req.condition_grade) || 0);
 
-      // 1. Run AI background removal + auto-straighten + studio stage
-      const polishedCoverUrl = await polishCoverAndUpload(req.photo_front, req.id);
-      const finalCover = polishedCoverUrl || req.photo_front;
+      // 1. Run Photoroom Studio API (falls back safely to req.photo_front if quota/net issue)
+      const studio = await polishCoverAndUpload(req.photo_front, req.id);
+      const finalCover = studio.url || req.photo_front;
 
       let publishedBookId = req.published_book_id || null;
       let publishedBookCode = null;
@@ -636,34 +507,20 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
         .eq("id", req.id);
 
       setOpenPanel(null);
-      pushToast(
-        `AI Studio Cover Ready & Live in Catalog (${publishedBookCode || "Available"}) at ${inr(sellingPriceNum)}!`,
-        "success"
-      );
+      if (studio.enhanced) {
+        pushToast(
+          `Studio Cover Ready & Live in Catalog (${publishedBookCode || "Available"}) at ${inr(sellingPriceNum)}!`,
+          "success"
+        );
+      } else {
+        pushToast(
+          `Live in Catalog with original cover (use Inventory → Edit → Polish Cover anytime)`,
+          "info"
+        );
+      }
       onRefresh();
     } catch (err) {
       pushToast(err.message || "Could not approve book", "error");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  // Re-run AI studio polish on an already-approved book if needed
-  const rePolishLiveCover = async () => {
-    if (busy || !req.published_book_id || !req.photo_front) return;
-    setBusy(true);
-    pushToast("AI polishing cover in studio…", "info");
-    try {
-      const studioUrl = await polishCoverAndUpload(req.photo_front, req.id);
-      const { error } = await supabase
-        .from("books")
-        .update({ status: "Available", cover_url: studioUrl })
-        .eq("id", req.published_book_id);
-      if (error) throw error;
-      pushToast("Studio cover updated on live catalog!", "success");
-      onRefresh();
-    } catch (err) {
-      pushToast(err.message || "Cover update failed", "error");
     } finally {
       setBusy(false);
     }
@@ -929,7 +786,7 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
             disabled={busy}
             onClick={() => oneClickApproveAndPublish()}
           >
-            <CheckIcon size={15} /> {busy ? "AI Polishing & Publishing…" : "Approve & Publish Live"}
+            <CheckIcon size={15} /> {busy ? "Polishing & Publishing…" : "Approve & Publish Live"}
           </button>
           <button
             type="button"
@@ -992,14 +849,6 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
               onClick={settlePickup}
             >
               <CheckIcon size={15} /> Mark Picked Up
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              disabled={busy}
-              onClick={rePolishLiveCover}
-            >
-              {busy ? "Polishing…" : "Re-Polish Cover"}
             </button>
             <button
               type="button"
