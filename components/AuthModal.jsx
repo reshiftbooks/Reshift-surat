@@ -34,12 +34,14 @@ async function lookupReferralOwner(code) {
 
 export default function AuthModal() {
   const { authModal, setAuthModal, pushToast } = useApp();
-  const [mode, setMode] = useState("login");
-  const [step, setStep] = useState("form"); // "form" | "otp"
+  const [mode, setMode] = useState("login"); // "login" | "signup" | "forgot"
+  const [step, setStep] = useState("form"); // "form" | "otp" | "reset_otp"
   const [fullName, setFullName] = useState("");
   const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
   const [refCode, setRefCode] = useState("");
   const [refValid, setRefValid] = useState(null);
   const [otpCode, setOtpCode] = useState("");
@@ -48,11 +50,15 @@ export default function AuthModal() {
 
   useEffect(() => {
     if (!authModal) return;
-    if (authModal === "signup" || authModal === "login") {
+    if (authModal === "signup" || authModal === "login" || authModal === "forgot") {
       setMode(authModal);
+    } else {
+      setMode("login");
     }
     setStep("form");
     setOtpCode("");
+    setNewPassword("");
+    setConfirmNewPassword("");
     setErrMsg("");
 
     if (typeof window !== "undefined") {
@@ -134,7 +140,86 @@ export default function AuthModal() {
     setAuthModal(null);
     setStep("form");
     setOtpCode("");
+    setNewPassword("");
+    setConfirmNewPassword("");
     setErrMsg("");
+  };
+
+  // Step 1 of Forgot Password: Send 6-digit recovery OTP
+  const handleSendResetOtp = async (e) => {
+    e.preventDefault();
+    setErrMsg("");
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) {
+      setErrMsg("Please enter your registered email address.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail);
+      if (error) {
+        setErrMsg(error.message);
+        return;
+      }
+      setOtpCode("");
+      setNewPassword("");
+      setConfirmNewPassword("");
+      setStep("reset_otp");
+      pushToast("6-digit reset OTP sent! Check Inbox or Spam.", "info");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Step 2 of Forgot Password: Verify OTP + Save New Password
+  const handleCompletePasswordReset = async (e) => {
+    e.preventDefault();
+    setErrMsg("");
+
+    const cleanEmail = email.trim().toLowerCase();
+    const token = otpCode.replace(/\D/g, "").trim();
+
+    if (token.length < 6) {
+      setErrMsg("Please enter the 6-digit OTP from your email.");
+      return;
+    }
+    if (!newPassword || newPassword.length < 6) {
+      setErrMsg("New password must be at least 6 characters.");
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setErrMsg("Both passwords do not match. Please re-enter.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const { error: verifyErr } = await supabase.auth.verifyOtp({
+        email: cleanEmail,
+        token,
+        type: "recovery",
+      });
+
+      if (verifyErr) {
+        setErrMsg(verifyErr.message || "Invalid or expired OTP.");
+        return;
+      }
+
+      const { error: updateErr } = await supabase.auth.updateUser({
+        password: newPassword,
+      });
+
+      if (updateErr) {
+        setErrMsg(updateErr.message || "Could not update password.");
+        return;
+      }
+
+      pushToast("Password updated! You are now signed in.", "success");
+      close();
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleVerifyOtp = async (e) => {
@@ -142,7 +227,7 @@ export default function AuthModal() {
     setErrMsg("");
     const token = otpCode.replace(/\D/g, "").trim();
     if (token.length < 6) {
-      setErrMsg("Please enter the 6-digit code from your email.");
+      setErrMsg("Please enter the 6-digit code sent to your email.");
       return;
     }
 
@@ -184,6 +269,16 @@ export default function AuthModal() {
     setBusy(true);
     try {
       const cleanEmail = email.trim().toLowerCase();
+      if (step === "reset_otp") {
+        const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail);
+        if (error) {
+          setErrMsg(error.message);
+        } else {
+          pushToast("Reset OTP sent again! Check Inbox & Spam.", "info");
+        }
+        return;
+      }
+
       const { error } = await supabase.auth.resend({
         type: "signup",
         email: cleanEmail,
@@ -194,7 +289,7 @@ export default function AuthModal() {
       if (error) {
         setErrMsg(error.message);
       } else {
-        pushToast("Confirmation email sent! Check Inbox & Spam.", "info");
+        pushToast("Verification OTP sent! Check Inbox & Spam.", "info");
       }
     } finally {
       setBusy(false);
@@ -214,18 +309,21 @@ export default function AuthModal() {
     setBusy(true);
     try {
       if (mode === "login") {
-        const { error } = await supabase.auth.signInWithPassword({
+        const { data, error } = await supabase.auth.signInWithPassword({
           email: cleanEmail,
           password,
         });
         if (error) {
           if (error.message.toLowerCase().includes("email not confirmed")) {
-            setErrMsg("Email not verified yet. Check your email or tap Resend Email.");
+            setErrMsg("Email not verified yet. Enter the OTP from your email or tap Resend OTP.");
             setStep("otp");
           } else {
             setErrMsg(error.message);
           }
           return;
+        }
+        if (data?.user?.id) {
+          await finalizeProfileAfterVerify(data.user.id);
         }
         pushToast("Welcome back to ReShift!", "success");
         close();
@@ -269,7 +367,7 @@ export default function AuthModal() {
           close();
         } else {
           setStep("otp");
-          pushToast("Verification email sent! Check Inbox or Spam.", "info");
+          pushToast("Verification OTP sent! Check Inbox or Spam.", "info");
         }
       }
     } finally {
@@ -286,12 +384,99 @@ export default function AuthModal() {
         </button>
 
         <div className="auth-body">
-          {step === "otp" ? (
+          {step === "reset_otp" ? (
+            <div>
+              <div className="eyebrow">Reset Password</div>
+              <h2 className="auth-title" style={{ marginBottom: 8 }}>Enter OTP &amp; New Password</h2>
+              <p style={{ fontSize: 13, color: "var(--ink-soft)", lineHeight: 1.5, marginBottom: 12 }}>
+                We sent a 6-digit OTP to <strong>{email}</strong> (check Inbox or Spam). Enter the OTP and set your new password below.
+              </p>
+
+              {errMsg && (
+                <div
+                  className="notice"
+                  style={{
+                    background: "rgba(239,68,68,0.08)",
+                    borderColor: "rgba(239,68,68,0.35)",
+                    color: "#b91c1c",
+                    marginBottom: 12,
+                    fontSize: 12.5,
+                  }}
+                >
+                  <span>{errMsg}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleCompletePasswordReset} noValidate>
+                <div className="field">
+                  <label htmlFor="au-reset-otp">6-Digit Reset OTP</label>
+                  <input
+                    id="au-reset-otp"
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    maxLength={6}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    placeholder="• • • • • •"
+                    style={{
+                      letterSpacing: "0.35em",
+                      fontWeight: 700,
+                      fontSize: 20,
+                      textAlign: "center",
+                    }}
+                  />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="au-new-pass">New Password</label>
+                  <input
+                    id="au-new-pass"
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Minimum 6 characters"
+                  />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="au-confirm-new-pass">Confirm New Password</label>
+                  <input
+                    id="au-confirm-new-pass"
+                    type="password"
+                    value={confirmNewPassword}
+                    onChange={(e) => setConfirmNewPassword(e.target.value)}
+                    placeholder="Re-enter new password"
+                  />
+                </div>
+
+                <button type="submit" className="btn btn-emerald btn-block" disabled={busy}>
+                  <CheckIcon size={16} /> {busy ? "Updating Password…" : "Update Password & Sign In"}
+                </button>
+              </form>
+
+              <div style={{ display: "flex", justifyContent: "space-between", marginTop: 14, fontSize: 12.5 }}>
+                <button type="button" className="manual-link" disabled={busy} onClick={handleResendEmail}>
+                  Resend OTP
+                </button>
+                <button
+                  type="button"
+                  className="manual-link"
+                  onClick={() => {
+                    setStep("form");
+                    setMode("login");
+                    setErrMsg("");
+                  }}
+                >
+                  Back to Sign In
+                </button>
+              </div>
+            </div>
+          ) : step === "otp" ? (
             <div>
               <div className="eyebrow">Verify Your Email</div>
-              <h2 className="auth-title" style={{ marginBottom: 8 }}>Check Inbox or Spam</h2>
+              <h2 className="auth-title" style={{ marginBottom: 8 }}>Enter 6-Digit OTP</h2>
               <p style={{ fontSize: 13, color: "var(--ink-soft)", lineHeight: 1.5, marginBottom: 12 }}>
-                We sent a verification email to <strong>{email}</strong>. Enter the 6-digit code if shown, or tap the confirm link inside the email.
+                We sent a 6-digit code to <strong>{email}</strong> (check Inbox or Spam). Enter it below to activate your account.
               </p>
 
               {errMsg && (
@@ -311,11 +496,12 @@ export default function AuthModal() {
 
               <form onSubmit={handleVerifyOtp} noValidate>
                 <div className="field">
-                  <label htmlFor="au-otp">6-Digit Code (Optional if using email link)</label>
+                  <label htmlFor="au-otp">6-Digit OTP</label>
                   <input
                     id="au-otp"
                     value={otpCode}
                     onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    maxLength={6}
                     inputMode="numeric"
                     autoComplete="one-time-code"
                     placeholder="• • • • • •"
@@ -334,7 +520,7 @@ export default function AuthModal() {
 
               <div style={{ display: "flex", justifyContent: "space-between", marginTop: 14, fontSize: 12.5 }}>
                 <button type="button" className="manual-link" disabled={busy} onClick={handleResendEmail}>
-                  Resend Email
+                  Resend OTP
                 </button>
                 <button
                   type="button"
@@ -346,6 +532,58 @@ export default function AuthModal() {
                   }}
                 >
                   Already Verified? Sign In
+                </button>
+              </div>
+            </div>
+          ) : mode === "forgot" ? (
+            <div>
+              <div className="eyebrow">Account Recovery</div>
+              <h2 className="auth-title" style={{ marginBottom: 8 }}>Forgot Password?</h2>
+              <p style={{ fontSize: 13, color: "var(--ink-soft)", lineHeight: 1.5, marginBottom: 12 }}>
+                Enter your registered email address and we&apos;ll send a 6-digit OTP to set a new password.
+              </p>
+
+              {errMsg && (
+                <div
+                  className="notice"
+                  style={{
+                    background: "rgba(239,68,68,0.08)",
+                    borderColor: "rgba(239,68,68,0.35)",
+                    color: "#b91c1c",
+                    marginBottom: 12,
+                    fontSize: 12.5,
+                  }}
+                >
+                  <span>{errMsg}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleSendResetOtp} noValidate>
+                <div className="field">
+                  <label htmlFor="au-forgot-email">Email Address</label>
+                  <input
+                    id="au-forgot-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                  />
+                </div>
+                <button type="submit" className="btn btn-emerald btn-block" disabled={busy}>
+                  {busy ? "Sending OTP…" : "Send 6-Digit Reset OTP"}
+                </button>
+              </form>
+
+              <div style={{ textAlign: "center", marginTop: 14, fontSize: 13 }}>
+                <button
+                  type="button"
+                  className="manual-link"
+                  onClick={() => {
+                    setMode("login");
+                    setErrMsg("");
+                  }}
+                >
+                  ← Back to Sign In
                 </button>
               </div>
             </div>
@@ -408,7 +646,22 @@ export default function AuthModal() {
                 </div>
 
                 <div className="field">
-                  <label htmlFor="au-pass">Password</label>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <label htmlFor="au-pass" style={{ marginBottom: 0 }}>Password</label>
+                    {mode === "login" && (
+                      <button
+                        type="button"
+                        className="manual-link"
+                        style={{ fontSize: 12 }}
+                        onClick={() => {
+                          setMode("forgot");
+                          setErrMsg("");
+                        }}
+                      >
+                        Forgot password?
+                      </button>
+                    )}
+                  </div>
                   <input
                     id="au-pass"
                     type="password"
