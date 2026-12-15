@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import { inr, discountPct } from "@/lib/constants";
 import { useApp } from "@/lib/AppContext";
 import { HeartIcon } from "./Icons";
@@ -8,33 +9,52 @@ const pillClass = (grade) =>
   grade === "Mint" ? "mint" : grade === "Fair" ? "fair" : "good";
 
 export default function BookCard({ book, onOpen }) {
-  const { wishlistIds, toggleWishlist } = useApp();
+  const { wishlist, toggleWishlist } = useApp();
+
+  const wishlistIds = useMemo(() => {
+    const list = Array.isArray(wishlist) ? wishlist : [];
+    return new Set(list.map((item) => item?.id).filter(Boolean));
+  }, [wishlist]);
+
+  if (!book) return null;
+
   const pct = discountPct(book.printed_mrp, book.selling_price);
-  const saved = wishlistIds.has(book.id);
+  const saved = Boolean(book?.id && wishlistIds.has(book.id));
+
+  const handleOpen = () => {
+    if (typeof onOpen === "function") {
+      onOpen(book);
+    }
+  };
+
+  const handleToggle = (e) => {
+    e.stopPropagation();
+    if (typeof toggleWishlist === "function") {
+      toggleWishlist(book);
+    }
+  };
 
   return (
     <article
       className="book-card"
-      onClick={() => onOpen(book)}
+      onClick={handleOpen}
       tabIndex={0}
-      onKeyDown={(e) => e.key === "Enter" && onOpen(book)}
+      onKeyDown={(e) => e.key === "Enter" && handleOpen()}
       role="button"
-      aria-label={`${book.title} by ${book.author}`}
+      aria-label={`${book.title || "Book"} by ${book.author || "Author"}`}
     >
       <div className="cover-wrap">
         {book.cover_url ? (
-          <img src={book.cover_url} alt={`${book.title} cover`} loading="lazy" />
+          <img src={book.cover_url} alt={`${book.title || "Book"} cover`} loading="lazy" />
         ) : (
           <div style={{ position: "absolute", inset: 0, background: "var(--line-soft)" }} />
         )}
 
         <button
+          type="button"
           className={`heart-btn ${saved ? "active" : ""}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleWishlist(book);
-          }}
-          aria-label={saved ? `Remove ${book.title} from wishlist` : `Save ${book.title} to wishlist`}
+          onClick={handleToggle}
+          aria-label={saved ? `Remove ${book.title || "book"} from wishlist` : `Save ${book.title || "book"} to wishlist`}
           aria-pressed={saved}
         >
           <HeartIcon size={15} filled={saved} />
@@ -48,7 +68,7 @@ export default function BookCard({ book, onOpen }) {
       <div className="book-card-body">
         <div className="book-meta-top">
           <span className={`badge-cond inline-cond ${pillClass(book.condition_grade)}`}>
-            {book.condition_grade}
+            {book.condition_grade || "Good"}
           </span>
           <span className="lang-tag">{book.language || "English"}</span>
         </div>
