@@ -77,26 +77,13 @@ export default function AuthModal() {
     const t = setTimeout(async () => {
       const ownerName = await lookupReferralOwner(clean);
       if (!alive) return;
-      if (ownerName) {
-        setRefValid(ownerName);
-      } else {
-        setRefValid(null);
-      }
+      setRefValid(ownerName || null);
     }, 300);
     return () => {
       alive = false;
       clearTimeout(t);
     };
   }, [refCode]);
-
-  if (!authModal) return null;
-
-  const close = () => {
-    setAuthModal(null);
-    setStep("form");
-    setOtpCode("");
-    setErrMsg("");
-  };
 
   const finalizeProfileAfterVerify = async (userId) => {
     if (!userId) return;
@@ -109,7 +96,13 @@ export default function AuthModal() {
       })
       .eq("id", userId);
 
-    const cleanRef = refCode.trim().toUpperCase();
+    const cleanRef = (
+      refCode.trim() ||
+      (typeof window !== "undefined" ? localStorage.getItem("reshift_ref") || "" : "")
+    )
+      .trim()
+      .toUpperCase();
+
     if (cleanRef) {
       await supabase.rpc("apply_referral_on_signup", {
         p_new_user_id: userId,
@@ -118,31 +111,79 @@ export default function AuthModal() {
     }
   };
 
+  useEffect(() => {
+    if (!authModal || step !== "otp") return;
+    const { data: sub } = supabase.auth.onAuthStateChange(async (event, sess) => {
+      if ((event === "SIGNED_IN" || event === "USER_UPDATED") && sess?.user?.id) {
+        await finalizeProfileAfterVerify(sess.user.id);
+        pushToast("Verified! Welcome to ReShift.", "success");
+        setAuthModal(null);
+        setStep("form");
+        setOtpCode("");
+        setErrMsg("");
+      }
+    });
+    return () => {
+      sub?.subscription?.unsubscribe();
+    };
+  }, [authModal, step, fullName, mobile, refCode]);
+
+  if (!authModal) return null;
+
+  const close = () => {
+    setAuthModal(null);
+    setStep("form");
+    setOtpCode("");
+    setErrMsg("");
+  };
+
+  const sendEmailOtp = async (targetEmail) => {
+    const { error } = await supabase.auth.signInWithOtp({
+      email: targetEmail,
+      options: {
+        shouldCreateUser: false,
+      },
+    });
+    return error;
+  };
+
   const handleVerifyOtp = async (e) => {
     e.preventDefault();
     setErrMsg("");
     const token = otpCode.replace(/\D/g, "").trim();
     if (token.length < 6) {
-      setErrMsg("Enter the 6-digit code sent to your email.");
+      setErrMsg("Please enter the 6-digit OTP sent to your email.");
       return;
     }
 
     setBusy(true);
     try {
       const cleanEmail = email.trim().toLowerCase();
-      const { data, error } = await supabase.auth.verifyOtp({
+
+      // Try email OTP verification first, then signup token fallback
+      let res = await supabase.auth.verifyOtp({
         email: cleanEmail,
         token,
-        type: "signup",
+        type: "email",
       });
-      if (error) {
-        setErrMsg(error.message || "Invalid or expired OTP code. Check your email or resend.");
+
+      if (res.error) {
+        res = await supabase.auth.verifyOtp({
+          email: cleanEmail,
+          token,
+          type: "signup",
+        });
+      }
+
+      if (res.error) {
+        setErrMsg(res.error.message || "Invalid or expired OTP. Tap Resend OTP below.");
         return;
       }
-      if (data?.user?.id) {
-        await finalizeProfileAfterVerify(data.user.id);
+
+      if (res.data?.user?.id) {
+        await finalizeProfileAfterVerify(res.data.user.id);
       }
-      pushToast("Email verified! Welcome to ReShift.", "success");
+      pushToast("OTP verified! Welcome to ReShift.", "success");
       close();
     } finally {
       setBusy(false);
@@ -154,15 +195,18 @@ export default function AuthModal() {
     setBusy(true);
     try {
       const cleanEmail = email.trim().toLowerCase();
-      const { error } = await supabase.auth.resend({
-        type: "signup",
-        email: cleanEmail,
-      });
-      if (error) {
-        setErrMsg(error.message);
-      } else {
-        pushToast("New verification code sent to your email.", "info");
+      const otpErr = await sendEmailOtp(cleanEmail);
+      if (otpErr) {
+        const { error: resendErr } = await supabase.auth.resend({
+          type: "signup",
+          email: cleanEmail,
+        });
+        if (resendErr) {
+          setErrMsg(resendErr.message);
+          return;
+        }
       }
+      pushToast("New OTP sent to your email! Check Inbox & Spam.", "info");
     } finally {
       setBusy(false);
     }
@@ -187,7 +231,8 @@ export default function AuthModal() {
         });
         if (error) {
           if (error.message.toLowerCase().includes("email not confirmed")) {
-            setErrMsg("Email not verified yet. Enter the 6-digit code sent to your email.");
+            await sendEmailOtp(cleanEmail);
+            setErrMsg("Email not verified yet. We sent a 6-digit OTP to your email.");
             setStep("otp");
           } else {
             setErrMsg(error.message);
@@ -208,6 +253,9 @@ export default function AuthModal() {
         }
 
         const cleanRef = refCode.trim().toUpperCase();
+        if (cleanRef && typeof window !== "undefined") {
+          localStorage.setItem("reshift_ref", cleanRef);
+        }
 
         const { data, error } = await supabase.auth.signUp({
           email: cleanEmail,
@@ -232,8 +280,9 @@ export default function AuthModal() {
           pushToast("Account created! Welcome to ReShift.", "success");
           close();
         } else {
+          await sendEmailOtp(cleanEmail);
           setStep("otp");
-          pushToast("6-digit verification code sent to your email.", "info");
+          pushToast("6-digit OTP sent to your email!", "info");
         }
       }
     } finally {
@@ -252,10 +301,10 @@ export default function AuthModal() {
         <div className="auth-body">
           {step === "otp" ? (
             <div>
-              <div className="eyebrow">Email Verification Required</div>
-              <h2 className="auth-title" style={{ marginBottom: 8 }}>Enter 6-digit code</h2>
+              <div className="eyebrow">OTP Verification</div>
+              <h2 className="auth-title" style={{ marginBottom: 8 }}>Enter 6-digit OTP</h2>
               <p style={{ fontSize: 13, color: "var(--ink-soft)", lineHeight: 1.5, marginBottom: 12 }}>
-                We sent a verification code to <strong>{email}</strong> (check Inbox or Spam). Type the 6-digit OTP below to activate your account safely.
+                We sent a 6-digit verification code to <strong>{email}</strong> (check Inbox or Spam). Enter the code below to verify.
               </p>
 
               {errMsg && (
@@ -275,27 +324,40 @@ export default function AuthModal() {
 
               <form onSubmit={handleVerifyOtp} noValidate>
                 <div className="field">
-                  <label htmlFor="au-otp">6-Digit Email OTP</label>
+                  <label htmlFor="au-otp">6-Digit OTP Code</label>
                   <input
                     id="au-otp"
                     value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 8))}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                     inputMode="numeric"
-                    placeholder="123456"
-                    style={{ letterSpacing: "0.25em", fontWeight: 700, fontSize: 18, textAlign: "center" }}
+                    autoComplete="one-time-code"
+                    placeholder="• • • • • •"
+                    style={{
+                      letterSpacing: "0.35em",
+                      fontWeight: 700,
+                      fontSize: 20,
+                      textAlign: "center",
+                    }}
                   />
                 </div>
                 <button className="btn btn-emerald btn-block" disabled={busy}>
-                  <CheckIcon size={16} /> {busy ? "Verifying…" : "Verify & Activate Account"}
+                  <CheckIcon size={16} /> {busy ? "Verifying…" : "Verify OTP & Continue"}
                 </button>
               </form>
 
-              <div style={{ display: "flex", justifyContent: "space-between", marginTop: 12, fontSize: 12.5 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", marginTop: 14, fontSize: 12.5 }}>
                 <button type="button" className="manual-link" disabled={busy} onClick={handleResendOtp}>
-                  Resend Code
+                  Resend OTP
                 </button>
-                <button type="button" className="manual-link" onClick={() => { setStep("form"); setMode("login"); }}>
-                  Already clicked email link? Sign In
+                <button
+                  type="button"
+                  className="manual-link"
+                  onClick={() => {
+                    setStep("form");
+                    setErrMsg("");
+                  }}
+                >
+                  Back to Form
                 </button>
               </div>
             </div>
@@ -338,7 +400,7 @@ export default function AuthModal() {
                       <input
                         id="au-mob"
                         value={mobile}
-                        onChange={(e) => setMobile(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                        onChange={(e) => setMobile(e.target.value.replace(/\D/g, "").slice(-10))}
                         inputMode="numeric"
                         placeholder="10-digit mobile number"
                       />
@@ -395,7 +457,7 @@ export default function AuthModal() {
                     ? "Please wait…"
                     : mode === "login"
                       ? "Sign In"
-                      : "Send Verification Code"}
+                      : "Send OTP & Create Account"}
                 </button>
               </form>
 
