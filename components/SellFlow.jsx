@@ -3,8 +3,10 @@
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import { useApp } from "@/lib/AppContext";
-import { BOOK_CATEGORIES, BOOK_CONDITIONS, inr } from "@/lib/constants";
+import { BOOK_CATEGORIES, inr } from "@/lib/constants";
 import { CheckIcon, CloseIcon } from "./Icons";
+
+const BOOK_CONDITIONS = ["Mint", "Good", "Fair"];
 
 export default function SellFlow() {
   const { session, profile, setAuthModal, pushToast } = useApp();
@@ -13,7 +15,7 @@ export default function SellFlow() {
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
   const [category, setCategory] = useState(BOOK_CATEGORIES[0] || "Self-Help");
-  const [condition, setCondition] = useState(BOOK_CONDITIONS[0] || "Like New");
+  const [condition, setCondition] = useState(BOOK_CONDITIONS[0]);
   const [mrp, setMrp] = useState("");
   const [expectedPrice, setExpectedPrice] = useState("");
   const [pickupArea, setPickupArea] = useState("");
@@ -93,7 +95,7 @@ export default function SellFlow() {
         title: title.trim(),
         author: author.trim(),
         category,
-        condition, // Unlocked: user can pick any condition; verified during review
+        condition,
         mrp: numericMrp > 0 ? numericMrp : null,
         expected_price: numericExpected > 0 ? numericExpected : null,
         pickup_area: pickupArea.trim() || profile?.area || "Surat",
