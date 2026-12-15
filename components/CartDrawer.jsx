@@ -35,6 +35,7 @@ export default function CartDrawer() {
   const [address, setAddress] = useState(null);
   const [addrForm, setAddrForm] = useState(EMPTY_ADDR);
   const [showAddrForm, setShowAddrForm] = useState(false);
+  const [highlightSaveAddress, setHighlightSaveAddress] = useState(false);
   const [useWallet, setUseWallet] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [placed, setPlaced] = useState(null);
@@ -64,6 +65,7 @@ export default function CartDrawer() {
     if (session) {
       setCheckoutView(false);
       setPlaced(null);
+      setHighlightSaveAddress(false);
       supabase
         .from("addresses")
         .select("*")
@@ -74,7 +76,6 @@ export default function CartDrawer() {
           setShowAddrForm(!data?.[0]);
         });
 
-      // Load coupons already redeemed by this user (1-time use per user)
       Promise.all([
         supabase
           .from("coupon_redemptions")
@@ -97,9 +98,10 @@ export default function CartDrawer() {
     }
   }, [cartOpen, session]);
 
-  const total = Math.round(cart.reduce((s, b) => s + Number(b.selling_price), 0));
+  const safeCart = Array.isArray(cart) ? cart : [];
+  const total = Math.round(safeCart.reduce((s, b) => s + Number(b.selling_price), 0));
   const saved = Math.round(
-    cart.reduce((s, b) => s + (Number(b.printed_mrp) - Number(b.selling_price)), 0)
+    safeCart.reduce((s, b) => s + (Number(b.printed_mrp) - Number(b.selling_price)), 0)
   );
   const belowMin = total < MIN_ORDER_TOTAL;
   const needMore = Math.max(0, MIN_ORDER_TOTAL - total);
@@ -128,6 +130,10 @@ export default function CartDrawer() {
       : 0;
   const payable = Math.max(0, afterCoupon - walletApplied);
 
+  const hasDraftAddressTyped = Boolean(
+    addrForm.house.trim() || addrForm.apartment.trim() || addrForm.street.trim() || addrForm.pincode.trim()
+  );
+
   const applyCoupon = async (overrideCode = null) => {
     const code = (overrideCode || couponInput).trim().toUpperCase();
     setCouponErr("");
@@ -142,7 +148,6 @@ export default function CartDrawer() {
     }
     if (overrideCode) setCouponInput(code);
 
-    // Quick local check
     if (usedCodes.includes(code)) {
       setCoupon(null);
       setCouponErr(`You have already used "${code}" once`);
@@ -206,6 +211,7 @@ export default function CartDrawer() {
       pushToast("Sign in to checkout with your saved address", "info");
       return;
     }
+    setHighlightSaveAddress(false);
     setCheckoutView(true);
   };
 
@@ -213,8 +219,9 @@ export default function CartDrawer() {
     const errs =
       !addrForm.house.trim() || !PINCODE_RE.test(addrForm.pincode.trim());
     if (errs) {
-      pushToast("Enter your house / flat no. and a valid 6-digit pincode", "error");
-      return;
+      setHighlightSaveAddress(true);
+      pushToast("Enter your house / flat no. and a valid 6-digit pincode, then tap Save Address", "error");
+      return null;
     }
     const { data, error } = await supabase
       .from("addresses")
@@ -230,18 +237,27 @@ export default function CartDrawer() {
       .single();
     if (error) {
       pushToast(error.message, "error");
-      return;
+      return null;
     }
     setAddress(data);
+    setAddrForm(EMPTY_ADDR);
     setShowAddrForm(false);
+    setHighlightSaveAddress(false);
     pushToast("Address saved to your profile", "success");
+    return data;
   };
 
-  const placeOrder = async () => {
-    if (!address) {
-      pushToast("Save a Surat delivery address first", "error");
+  const submitOrderWithAddress = async (targetAddress) => {
+    const activeAddr = targetAddress || address;
+    if (!activeAddr) {
+      setHighlightSaveAddress(true);
+      pushToast(
+        "Please tap 'Save Address' first so your delivery address is saved for this order.",
+        "error"
+      );
       return;
     }
+
     const appliedCode = isCouponValidNow ? coupon.code.toUpperCase() : null;
     if (appliedCode && usedCodes.includes(appliedCode)) {
       setCoupon(null);
@@ -252,8 +268,8 @@ export default function CartDrawer() {
 
     setPlacing(true);
     const { data, error } = await supabase.rpc("place_order", {
-      p_book_ids: cart.map((b) => b.id),
-      p_address_id: address.id,
+      p_book_ids: safeCart.map((b) => b.id),
+      p_address_id: activeAddr.id,
       p_use_wallet: useWallet && availWallet > 0,
       p_coupon_code: appliedCode,
     });
@@ -263,7 +279,6 @@ export default function CartDrawer() {
       return;
     }
 
-    // Record one-time redemption lock for this user
     if (appliedCode) {
       await supabase
         .from("coupon_redemptions")
@@ -290,6 +305,25 @@ export default function CartDrawer() {
     pushToast(`Order ${data.order_code} placed — delivery in 5–7 working days`, "success");
   };
 
+  const placeOrder = async () => {
+    if (!address || showAddrForm) {
+      setHighlightSaveAddress(true);
+      pushToast(
+        "Please tap 'Save Address' first so your delivery address is saved for this order.",
+        "error"
+      );
+      return;
+    }
+    await submitOrderWithAddress(address);
+  };
+
+  const handleSaveAndPlaceOrder = async () => {
+    const savedAddr = await saveInlineAddress();
+    if (savedAddr?.id) {
+      await submitOrderWithAddress(savedAddr);
+    }
+  };
+
   const availablePublicCoupons = publicCoupons.filter(
     (pc) => !usedCodes.includes((pc.code || "").toUpperCase())
   );
@@ -310,8 +344,8 @@ export default function CartDrawer() {
               ? "Order confirmed"
               : checkoutView
                 ? "Checkout"
-                : cart.length > 0
-                  ? `${cart.length} book${cart.length > 1 ? "s" : ""}`
+                : safeCart.length > 0
+                  ? `${safeCart.length} book${safeCart.length > 1 ? "s" : ""}`
                   : "Your cart"}
           </h2>
         </div>
@@ -333,7 +367,7 @@ export default function CartDrawer() {
                 View My Orders
               </button>
             </div>
-          ) : cart.length === 0 ? (
+          ) : safeCart.length === 0 ? (
             <div className="empty">
               <div className="empty-icon"><CartIcon size={24} /></div>
               <div className="empty-title">Your cart is empty</div>
@@ -341,7 +375,7 @@ export default function CartDrawer() {
             </div>
           ) : (
             <>
-              {cart.map((b) => (
+              {safeCart.map((b) => (
                 <div className="cart-item" key={b.id}>
                   {b.cover_url && <img src={b.cover_url} alt="" />}
                   <div className="cart-item-info">
@@ -370,7 +404,6 @@ export default function CartDrawer() {
                 </div>
               )}
 
-              {/* Coupon Box (One-Time Use Per User) */}
               <div className="coupon-box">
                 {isCouponValidNow ? (
                   <div className="coupon-applied">
@@ -430,7 +463,7 @@ export default function CartDrawer() {
               <div className="cart-summary">
                 <div className="cart-line">
                   <span>Total Books</span>
-                  <span><strong>{cart.length}</strong></span>
+                  <span><strong>{safeCart.length}</strong></span>
                 </div>
                 <div className="cart-line">
                   <span>Books Subtotal</span>
@@ -506,58 +539,117 @@ export default function CartDrawer() {
                           <br />
                           {address.area}, Surat, Gujarat — {address.pincode}
                         </div>
-                        <button className="mini-btn" aria-label="Change address" onClick={() => setShowAddrForm(true)}>
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          aria-label="Change address"
+                          onClick={() => {
+                            setShowAddrForm(true);
+                            setHighlightSaveAddress(false);
+                          }}
+                        >
                           <CloseIcon size={14} />
                         </button>
                       </div>
                     ) : (
                       <>
                         <div className="hint" style={{ marginBottom: 8 }}>
-                          Save a Surat address — it also powers your sell pickups.
+                          {highlightSaveAddress
+                            ? "Please tap 'Save Address' first so your delivery address is saved for this order."
+                            : "Save address so you can select it for delivery."}
                         </div>
                         <div className="field">
                           <label htmlFor="cd-house">House / Flat / Shop No.</label>
-                          <input id="cd-house" value={addrForm.house}
+                          <input
+                            id="cd-house"
+                            value={addrForm.house}
                             onChange={(e) => setAddrForm((a) => ({ ...a, house: e.target.value }))}
-                            placeholder="e.g. B-402" />
+                            placeholder="e.g. B-402"
+                          />
                         </div>
                         <div className="field-row">
                           <div className="field">
                             <label htmlFor="cd-area">Area</label>
-                            <select id="cd-area" value={addrForm.area}
-                              onChange={(e) => setAddrForm((a) => ({ ...a, area: e.target.value }))}>
+                            <select
+                              id="cd-area"
+                              value={addrForm.area}
+                              onChange={(e) => setAddrForm((a) => ({ ...a, area: e.target.value }))}
+                            >
                               {SURAT_AREAS.map((a) => <option key={a}>{a}</option>)}
                             </select>
                           </div>
                           <div className="field">
                             <label htmlFor="cd-pin">Pincode</label>
-                            <input id="cd-pin" value={addrForm.pincode}
+                            <input
+                              id="cd-pin"
+                              value={addrForm.pincode}
                               onChange={(e) => setAddrForm((a) => ({ ...a, pincode: e.target.value }))}
-                              inputMode="numeric" maxLength={6} placeholder="6-digit pincode" />
+                              inputMode="numeric"
+                              maxLength={6}
+                              placeholder="6-digit pincode"
+                            />
                           </div>
                         </div>
-                        <button className="btn btn-ghost btn-sm" onClick={saveInlineAddress}>
-                          Save Address
-                        </button>
+
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={saveInlineAddress}
+                            style={
+                              highlightSaveAddress
+                                ? {
+                                    background: "#d97706",
+                                    color: "#ffffff",
+                                    borderColor: "#d97706",
+                                    fontWeight: 700,
+                                  }
+                                : undefined
+                            }
+                          >
+                            {highlightSaveAddress
+                              ? "Save Address (Required before Checkout)"
+                              : "Save Address"}
+                          </button>
+
+                          {hasDraftAddressTyped && (
+                            <button
+                              type="button"
+                              className="btn btn-emerald btn-sm"
+                              onClick={handleSaveAndPlaceOrder}
+                            >
+                              Save &amp; Place Order
+                            </button>
+                          )}
+                        </div>
                       </>
                     )}
                   </div>
 
                   <button
+                    type="button"
                     className="btn btn-emerald btn-block mt-14"
-                    disabled={placing || !address}
+                    disabled={placing}
                     onClick={placeOrder}
                   >
                     {placing ? "Placing order…" : `Place Order — ${inr(payable)} on delivery`}
                   </button>
-                  <button className="btn btn-ghost btn-block mt-8" onClick={() => setCheckoutView(false)}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-block mt-8"
+                    onClick={() => setCheckoutView(false)}
+                  >
                     Back to Cart
                   </button>
                 </>
               )}
 
               {!checkoutView && (
-                <button className="btn btn-ghost btn-block mt-8" onClick={() => { setCartOpen(false); router.push("/"); }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-block mt-8"
+                  onClick={() => { setCartOpen(false); router.push("/"); }}
+                >
                   Continue Browsing
                 </button>
               )}
