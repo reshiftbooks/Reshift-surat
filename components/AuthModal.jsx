@@ -5,6 +5,33 @@ import { supabase } from "@/lib/supabase";
 import { useApp } from "@/lib/AppContext";
 import { CloseIcon, CheckIcon } from "./Icons";
 
+async function lookupReferralOwner(code) {
+  const clean = (code || "").trim().toUpperCase();
+  if (clean.length < 3) return null;
+
+  const { data: byRef } = await supabase
+    .from("profiles")
+    .select("id, full_name, referral_code, user_code")
+    .ilike("referral_code", clean)
+    .limit(1);
+
+  if (byRef && byRef.length > 0) {
+    return byRef[0].full_name || "Valid Referrer";
+  }
+
+  const { data: byUser } = await supabase
+    .from("profiles")
+    .select("id, full_name, referral_code, user_code")
+    .ilike("user_code", clean)
+    .limit(1);
+
+  if (byUser && byUser.length > 0) {
+    return byUser[0].full_name || "Valid Referrer";
+  }
+
+  return null;
+}
+
 export default function AuthModal() {
   const { authModal, setAuthModal, pushToast } = useApp();
   const [mode, setMode] = useState("login");
@@ -20,33 +47,42 @@ export default function AuthModal() {
   const [errMsg, setErrMsg] = useState("");
 
   useEffect(() => {
+    if (!authModal) return;
     if (authModal === "signup" || authModal === "login") {
       setMode(authModal);
-      setStep("form");
-      setOtpCode("");
-      setErrMsg("");
     }
+    setStep("form");
+    setOtpCode("");
+    setErrMsg("");
+
     if (typeof window !== "undefined") {
-      const savedRef = localStorage.getItem("reshift_ref");
-      if (savedRef && !refCode) setRefCode(savedRef.toUpperCase());
+      const params = new URLSearchParams(window.location.search);
+      const urlRef = (params.get("ref") || "").trim().toUpperCase();
+      const savedRef = (localStorage.getItem("reshift_ref") || "").trim().toUpperCase();
+      const picked = urlRef || savedRef;
+      if (picked) {
+        localStorage.setItem("reshift_ref", picked);
+        setRefCode(picked);
+      }
     }
   }, [authModal]);
 
   useEffect(() => {
     const clean = refCode.trim().toUpperCase();
-    if (clean.length < 4) {
+    if (clean.length < 3) {
       setRefValid(null);
       return;
     }
     let alive = true;
     const t = setTimeout(async () => {
-      const { data } = await supabase
-        .from("profiles")
-        .select("full_name")
-        .ilike("referral_code", clean)
-        .maybeSingle();
-      if (alive) setRefValid(data ? data.full_name || "Valid" : false);
-    }, 350);
+      const ownerName = await lookupReferralOwner(clean);
+      if (!alive) return;
+      if (ownerName) {
+        setRefValid(ownerName);
+      } else {
+        setRefValid(null);
+      }
+    }, 300);
     return () => {
       alive = false;
       clearTimeout(t);
@@ -339,16 +375,16 @@ export default function AuthModal() {
                       id="au-ref"
                       value={refCode}
                       onChange={(e) => setRefCode(e.target.value.toUpperCase())}
-                      placeholder="e.g. RSH-1042"
+                      placeholder="Auto-filled from invite link or enter code"
                     />
                     {refValid && (
                       <div className="hint" style={{ color: "var(--emerald-deep)", fontWeight: 600 }}>
-                        ✓ Referral applied ({refValid}) — Bonus unlocks on your 1st delivered order!
+                        ✓ Referral code active ({refValid}) — Will apply on signup!
                       </div>
                     )}
-                    {refValid === false && (
-                      <div className="hint" style={{ color: "#b91c1c" }}>
-                        Code not found — double check spelling
+                    {!refValid && refCode.trim().length >= 3 && (
+                      <div className="hint" style={{ color: "var(--ink-soft)" }}>
+                        Referral code <strong>{refCode.trim().toUpperCase()}</strong> saved for your signup.
                       </div>
                     )}
                   </div>
