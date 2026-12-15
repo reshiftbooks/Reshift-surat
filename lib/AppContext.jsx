@@ -22,8 +22,10 @@ const AppContext = createContext({
   clearCart: () => {},
   wishlist: [],
   toggleWishlist: () => {},
-  signOut: async () => {},
+  toasts: [],
   pushToast: () => {},
+  dismissToast: () => {},
+  signOut: async () => {},
 });
 
 const getCartStorageKey = (userId) => `reshift_cart_${userId || "guest"}`;
@@ -39,6 +41,10 @@ export function AppProvider({ children }) {
   const [wishlist, setWishlist] = useState([]);
   const [wishHydratedFor, setWishHydratedFor] = useState(null);
   const [toasts, setToasts] = useState([]);
+
+  const dismissToast = useCallback((id) => {
+    setToasts((prev) => (Array.isArray(prev) ? prev.filter((t) => t.id !== id) : []));
+  }, []);
 
   const pushToast = useCallback((message, type = "info") => {
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -117,7 +123,10 @@ export function AppProvider({ children }) {
     const activeId = session?.user?.id || "guest";
     if (cartHydratedFor !== activeId) return;
     try {
-      localStorage.setItem(getCartStorageKey(activeId), JSON.stringify(Array.isArray(cart) ? cart : []));
+      localStorage.setItem(
+        getCartStorageKey(activeId),
+        JSON.stringify(Array.isArray(cart) ? cart : [])
+      );
     } catch {}
   }, [cart, session?.user?.id, cartHydratedFor]);
 
@@ -141,7 +150,10 @@ export function AppProvider({ children }) {
     const activeId = session?.user?.id || "guest";
     if (wishHydratedFor !== activeId) return;
     try {
-      localStorage.setItem(getWishStorageKey(activeId), JSON.stringify(Array.isArray(wishlist) ? wishlist : []));
+      localStorage.setItem(
+        getWishStorageKey(activeId),
+        JSON.stringify(Array.isArray(wishlist) ? wishlist : [])
+      );
     } catch {}
   }, [wishlist, session?.user?.id, wishHydratedFor]);
 
@@ -238,50 +250,13 @@ export function AppProvider({ children }) {
         clearCart,
         wishlist: safeWishlist,
         toggleWishlist,
-        signOut,
+        toasts: safeToasts,
         pushToast,
+        dismissToast,
+        signOut,
       }}
     >
       {children}
-
-      {safeToasts.length > 0 && (
-        <div
-          style={{
-            position: "fixed",
-            bottom: 20,
-            left: "50%",
-            transform: "translateX(-50%)",
-            zIndex: 9999,
-            display: "flex",
-            flexDirection: "column",
-            gap: 8,
-            width: "min(92vw, 420px)",
-            pointerEvents: "none",
-          }}
-        >
-          {safeToasts.map((t) => (
-            <div
-              key={t.id}
-              style={{
-                padding: "11px 14px",
-                borderRadius: 10,
-                fontSize: 13,
-                fontWeight: 600,
-                color: "#ffffff",
-                background:
-                  t.type === "error"
-                    ? "#dc2626"
-                    : t.type === "success"
-                      ? "#059669"
-                      : "#111827",
-                boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
-              }}
-            >
-              {t.message}
-            </div>
-          ))}
-        </div>
-      )}
     </AppContext.Provider>
   );
 }
