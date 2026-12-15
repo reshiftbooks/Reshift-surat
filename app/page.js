@@ -11,7 +11,7 @@ import { AlertIcon, SearchIcon, HeartIcon, ShieldIcon, WalletIcon } from "@/comp
 
 export default function BrowsePage() {
   const searchRef = useRef(null);
-  const { wishlist, session, setAuthModal } = useApp();
+  const { wishlist, wishlistIds, session, setAuthModal } = useApp();
 
   const [books, setBooks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -22,10 +22,11 @@ export default function BrowsePage() {
   const [sort, setSort] = useState("newest");
   const [selected, setSelected] = useState(null);
 
-  const wishlistIds = useMemo(() => {
+  const safeWishlistIds = useMemo(() => {
+    if (wishlistIds instanceof Set) return wishlistIds;
     const list = Array.isArray(wishlist) ? wishlist : [];
     return new Set(list.map((item) => item?.id).filter(Boolean));
-  }, [wishlist]);
+  }, [wishlist, wishlistIds]);
 
   const openAuth = (mode = "login") => {
     if (typeof setAuthModal === "function") {
@@ -68,21 +69,21 @@ export default function BrowsePage() {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const isAvailable = (b) => b.status === "Available";
-    const isSold = (b) => b.status === "Sold";
+    const isAvailable = (b) => b?.status === "Available";
+    const isSold = (b) => b?.status === "Sold";
 
-    let list = Array.isArray(books) ? books : [];
+    let list = Array.isArray(books) ? books.filter(Boolean) : [];
     if (category === "Bestsellers") {
       list = list.filter((b) => b.is_bestseller && isAvailable(b));
     } else if (category === "Saved") {
-      list = list.filter((b) => wishlistIds.has(b.id) && b.status !== "Unavailable");
+      list = list.filter((b) => safeWishlistIds.has(b.id) && b.status !== "Unavailable");
     } else if (category === "Recently Sold") {
       list = list.filter(isSold);
     } else {
       list = list.filter(isAvailable);
       if (category !== "All Books") {
         list = list.filter(
-          (b) => (b.categories || []).includes(category) || b.category === category
+          (b) => (Array.isArray(b.categories) ? b.categories.includes(category) : false) || b.category === category
         );
       }
     }
@@ -98,7 +99,7 @@ export default function BrowsePage() {
     }
     const sorted = [...list];
     if (sort === "price_asc") {
-      sorted.sort((a, b) => Number(a.selling_price) - Number(b.selling_price));
+      sorted.sort((a, b) => Number(a.selling_price || 0) - Number(b.selling_price || 0));
     } else if (sort === "discount") {
       sorted.sort(
         (a, b) =>
@@ -114,7 +115,7 @@ export default function BrowsePage() {
       }
     }
     return sorted;
-  }, [books, query, category, language, sort, wishlistIds]);
+  }, [books, query, category, language, sort, safeWishlistIds]);
 
   const hasActiveFilters =
     query.trim() !== "" || category !== "All Books" || language !== "All Languages";
@@ -161,7 +162,7 @@ export default function BrowsePage() {
       </div>
 
       <div className="pill-row" role="tablist" aria-label="Categories">
-        {CATEGORIES.map((c) => (
+        {(Array.isArray(CATEGORIES) ? CATEGORIES : []).map((c) => (
           <button
             key={c.id}
             type="button"
@@ -177,7 +178,7 @@ export default function BrowsePage() {
 
       <div className="filter-row">
         <div className="lang-strip" role="tablist" aria-label="Languages">
-          {["All Languages", ...LANGUAGES].map((l) => (
+          {["All Languages", ...(Array.isArray(LANGUAGES) ? LANGUAGES : [])].map((l) => (
             <button
               key={l}
               type="button"
@@ -192,7 +193,7 @@ export default function BrowsePage() {
         </div>
         <label className="sort-select" aria-label="Sort books">
           <select value={sort} onChange={(e) => setSort(e.target.value)}>
-            {SORT_OPTIONS.map((o) => (
+            {(Array.isArray(SORT_OPTIONS) ? SORT_OPTIONS : []).map((o) => (
               <option key={o.id} value={o.id}>{o.label}</option>
             ))}
           </select>
