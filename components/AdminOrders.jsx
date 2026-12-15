@@ -1,201 +1,231 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { inr } from "@/lib/constants";
 import { useApp } from "@/lib/AppContext";
-import { CheckIcon, ChatIcon, PhoneIcon } from "./Icons";
+import { ChatIcon, CheckIcon } from "./Icons";
 
-const ORDER_STATUSES = [
-  "Order Placed",
-  "Confirmed",
-  "Out for Delivery",
-  "Delivered",
-  "Cancelled",
-];
+const STEPS = ["Order Placed", "Confirmed", "Out for Delivery", "Delivered"];
 
-function buildWaLink(mobile, text) {
-  const clean = (mobile || "").replace(/\D/g, "").slice(-10);
-  if (clean.length !== 10) return null;
-  return `https://api.whatsapp.com/send?phone=91${clean}&text=${encodeURIComponent(text)}`;
+function computeOrderTotal(order) {
+  const items = Array.isArray(order.items) ? order.items : [];
+  const itemsSum = items.reduce((acc, it) => acc + Number(it.selling_price || 0), 0);
+  const rawPayable = Number(order.payable || 0);
+  const rawSubtotal = Number(order.subtotal || 0);
+  if (rawPayable > 0) return rawPayable;
+  if (itemsSum > 0) {
+    const discount = Number(order.coupon_discount || 0) + Number(order.wallet_applied || 0);
+    return Math.max(0, itemsSum - discount);
+  }
+  return rawSubtotal;
 }
 
-export default function AdminOrders() {
+function buildStageMessage(order, stage) {
+  const name = order.address?.full_name || order.customer_name || "Reader";
+  const code = order.order_code || "";
+  const items = Array.isArray(order.items) ? order.items : [];
+  const bookList = items.map((i) => `${i.title} (${i.book_code || "Book"})`).join(", ") || "your books";
+
+  if (stage === "Confirmed") {
+    return `Hello ${name}, your ReShift order ${code} for ${bookList} is *Confirmed*. We'll update you once it's out for delivery in Surat.`;
+  }
+  if (stage === "Out for Delivery") {
+    return `Hello ${name}, your ReShift order ${code} (${bookList}) is *Out for Delivery* today in Surat. Please keep your phone handy.`;
+  }
+  if (stage === "Delivered") {
+    return `Hello ${name}, your ReShift order ${code} (${bookList}) has been *Delivered*. Enjoy reading! You can also resell anytime from My Orders.`;
+  }
+  return `Hello ${name}, thanks for your ReShift order ${code} (${bookList}). We're processing your request.`;
+}
+
+export default function AdminOrdersManager({ orders = [], onRefresh }) {
   const { pushToast } = useApp();
-  const [orders, setOrders] = useState(null);
-  const [profiles, setProfiles] = useState({});
   const [filter, setFilter] = useState("All");
   const [busyId, setBusyId] = useState(null);
+  const [sentLog, setSentLog] = useState({});
 
-  const load = async () => {
-    const { data } = await supabase
-      .from("orders")
-      .select("*")
-      .order("created_at", { ascending: false });
-    setOrders(data || []);
+  const filtered =
+    filter === "All" ? orders : orders.filter((o) => o.status === filter);
 
-    if (data?.length) {
-      const uids = [...new Set(data.map((o) => o.user_id).filter(Boolean))];
-      const { data: profs } = await supabase
-        .from("profiles")
-        .select("id, full_name, mobile, email, user_code")
-        .in("id", uids);
-      const map = {};
-      (profs || []).forEach((p) => (map[p.id] = p));
-      setProfiles(map);
+  const updateStatus = async (order, nextStatus) => {
+    if (!order?.id || busyId) return;
+    if (!["Order Placed", "Confirmed", "Out for Delivery", "Delivered", "Cancelled"].includes(nextStatus)) {
+      pushToast("Invalid status value", "error");
+      return;
     }
-  };
 
-  useEffect(() => {
-    load();
-  }, []);
-
-  const updateOrderStatus = async (order, nextStatus) => {
     setBusyId(order.id);
     try {
       const { error } = await supabase
         .from("orders")
         .update({ status: nextStatus })
         .eq("id", order.id);
+
       if (error) {
         pushToast(error.message, "error");
         return;
       }
 
       if (nextStatus === "Delivered") {
-        const { data: bonusCredited } = await supabase.rpc("credit_referral_on_delivery", {
-          p_order_id: order.id,
-        });
-        if (bonusCredited) {
-          pushToast("Delivered! Referral bonus (₹30 referrer + ₹20 buyer) auto-credited!", "success");
-        } else {
-          pushToast(`Order marked ${nextStatus}`, "success");
+        await supabase.rpc("credit_referral_on_delivery", { p_order_id: order.id });
+        const items = Array.isArray(order.items) ? order.items : [];
+        for (const it of items) {
+          if (it.book_id) {
+            await supabase.from("books").update({ status: "Sold" }).eq("id", it.book_id);
+          }
         }
-      } else {
-        pushToast(`Order marked ${nextStatus}`, "success");
       }
 
-      await load();
+      if (nextStatus === "Cancelled") {
+        const items = Array.isArray(order.items) ? order.items : [];
+        for (const it of items) {
+          if (it.book_id) {
+            await supabase.from("books").update({ status: "Available" }).eq("id", it.book_id);
+          }
+        }
+      }
+
+      pushToast(`Order ${order.order_code} marked as ${nextStatus}`, "success");
+      if (onRefresh) await onRefresh();
     } finally {
       setBusyId(null);
     }
   };
 
-  const shown = (orders || []).filter((o) => filter === "All" || o.status === filter);
+  const openWhatsAppForCurrentStage = (order) => {
+    const stage = order.status || "Order Placed";
+    const phoneRaw = String(order.address?.mobile || order.mobile || "").replace(/\D/g, "");
+    const phone = phoneRaw.length === 10 ? `91${phoneRaw}` : phoneRaw;
+    const msg = encodeURIComponent(buildStageMessage(order, stage));
+    const url = phone
+      ? `https://wa.me/${phone}?text=${msg}`
+      : `https://wa.me/?text=${msg}`;
+
+    window.open(url, "_blank", "noopener,noreferrer");
+
+    const key = `${order.id}_${stage}`;
+    setSentLog((prev) => ({ ...prev, [key]: true }));
+  };
 
   return (
-    <div className="panel mt-14">
-      <h3 className="panel-title">Customer Orders Manager</h3>
-      <div className="pill-row" style={{ paddingTop: 0 }}>
-        {["All", ...ORDER_STATUSES].map((st) => {
-          const n = st === "All" ? (orders || []).length : (orders || []).filter((o) => o.status === st).length;
-          return (
+    <div className="panel">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+        <div>
+          <strong style={{ fontSize: 15 }}>Customer Orders Manager</strong>
+          <div className="meta-line">Step-by-step status &amp; stage-matched WhatsApp updates</div>
+        </div>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {["All", "Order Placed", "Confirmed", "Out for Delivery", "Delivered", "Cancelled"].map((tab) => (
             <button
-              key={st}
-              className={`pill ${filter === st ? "active" : ""}`}
-              onClick={() => setFilter(st)}
+              key={tab}
+              type="button"
+              className={`chip ${filter === tab ? "emerald" : ""}`}
+              style={{ cursor: "pointer" }}
+              onClick={() => setFilter(tab)}
             >
-              {st}{n ? ` (${n})` : ""}
+              {tab}
             </button>
-          );
-        })}
+          ))}
+        </div>
       </div>
 
-      {orders === null ? (
-        <div className="empty"><p>Loading orders…</p></div>
-      ) : shown.length === 0 ? (
-        <div className="empty">
-          <div className="empty-icon"><CheckIcon size={24} /></div>
-          <div className="empty-title">No orders in this tab</div>
+      {filtered.length === 0 ? (
+        <div className="empty" style={{ padding: "16px 0" }}>
+          <p>No orders in {filter}.</p>
         </div>
       ) : (
-        shown.map((o) => {
-          const buyer = profiles[o.user_id] || {};
+        filtered.map((o) => {
           const items = Array.isArray(o.items) ? o.items : [];
-          const itemsSummary = items.map((it) => `• ${it.title} (${inr(it.selling_price)})`).join("\n");
-          const shortId = o.order_code || o.id?.slice(0, 8)?.toUpperCase();
-
-          const confirmWa = buildWaLink(
-            buyer.mobile || o.delivery_mobile,
-            `Hi ${buyer.full_name || "Reader"}!\n\n` +
-              `Your ReShift order *#${shortId}* is *Confirmed*.\n` +
-              `${itemsSummary ? `${itemsSummary}\n\n` : ""}` +
-              `Payable Total: *${inr(o.total_amount)}*\n` +
-              `Estimated Delivery: *5–7 working days* in Surat.\n\n` +
-              `Thank you for reading sustainably with *ReShift*!`
-          );
-
-          const ofdWa = buildWaLink(
-            buyer.mobile || o.delivery_mobile,
-            `Hi ${buyer.full_name || "Reader"}! Your ReShift order *#${shortId}* (${inr(o.total_amount)}) is *Out for Delivery TODAY* in Surat. Please keep the amount ready if COD. — *ReShift Team*`
-          );
+          const totalAmount = computeOrderTotal(o);
+          const currentIdx = STEPS.indexOf(o.status);
+          const stageKey = `${o.id}_${o.status}`;
+          const alreadySentForStage = Boolean(sentLog[stageKey]);
 
           return (
-            <div className="req-card" key={o.id}>
+            <div className="req-card" key={o.id} style={{ marginBottom: 12 }}>
               <div className="listing-head">
                 <div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                    <strong style={{ fontSize: 14.5 }}>Order #{shortId}</strong>
-                    <span className="user-code-badge">{buyer.user_code || "Customer"}</span>
-                  </div>
+                  <strong style={{ fontSize: 14.5 }}>
+                    Order #{o.order_code} · {o.address?.full_name || "Customer"}
+                  </strong>
                   <div className="inv-author">
-                    {buyer.full_name || "Reader"} · {buyer.mobile ? `+91 ${buyer.mobile}` : buyer.email || ""}
+                    {o.address?.mobile ? `+91 ${o.address.mobile}` : ""} ·{" "}
+                    {o.address?.area ? `${o.address.area}, Surat` : "Surat"}
                   </div>
                 </div>
-                <span className={`sr-badge ${o.status === "Delivered" ? "credited" : o.status === "Cancelled" ? "rejected" : "approved"}`}>
-                  {o.status}
-                </span>
+                <span className="sr-badge pending">{o.status}</span>
               </div>
 
-              {items.length > 0 && (
-                <div style={{ marginTop: 8, fontSize: 13 }}>
-                  {items.map((it, idx) => (
-                    <div key={idx}>
-                      • <strong>{it.title}</strong> ({it.book_code || ""}) — {inr(it.selling_price)}
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div className="listing-amounts" style={{ marginTop: 8 }}>
-                <span>Total: <strong>{inr(o.total_amount)}</strong></span>
-                {Number(o.wallet_used) > 0 && <span>Wallet Used: <strong>{inr(o.wallet_used)}</strong></span>}
-                <span>Payment: <strong>{o.payment_method || "COD / UPI"}</strong></span>
+              {/* Step trail */}
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8, marginBottom: 8 }}>
+                {STEPS.map((st, idx) => {
+                  const done = o.status !== "Cancelled" && currentIdx >= idx;
+                  return (
+                    <span
+                      key={st}
+                      style={{
+                        fontSize: 11,
+                        padding: "3px 8px",
+                        borderRadius: 999,
+                        border: "1px solid var(--line)",
+                        background: done ? "var(--emerald-soft)" : "var(--bg)",
+                        color: done ? "var(--emerald-deep)" : "var(--ink-soft)",
+                        fontWeight: done ? 700 : 500,
+                      }}
+                    >
+                      {done ? "✓ " : ""}
+                      {st}
+                    </span>
+                  );
+                })}
               </div>
 
-              {o.delivery_address && (
-                <div className="req-notes" style={{ marginTop: 6 }}>
-                  Address: {typeof o.delivery_address === "string" ? o.delivery_address : `${o.delivery_address.house || ""}, ${o.delivery_address.area || "Surat"}`}
-                </div>
-              )}
+              <div style={{ fontSize: 13, marginBottom: 6 }}>
+                {items.map((it, i) => (
+                  <div key={i}>
+                    • {it.title} ({it.book_code || "Book"}) — <strong>{inr(it.selling_price)}</strong>
+                  </div>
+                ))}
+              </div>
 
-              <div className="action-btn-row" style={{ flexWrap: "wrap" }}>
-                {ORDER_STATUSES.map((st) => (
+              <div style={{ fontSize: 13, marginBottom: 10 }}>
+                Total: <strong>{inr(totalAmount)}</strong> · Payment: COD / UPI
+              </div>
+
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                {["Order Placed", "Confirmed", "Out for Delivery", "Delivered", "Cancelled"].map((st) => (
                   <button
                     key={st}
                     type="button"
+                    disabled={busyId === o.id}
                     className={`btn btn-sm ${o.status === st ? "btn-emerald" : "btn-ghost"}`}
-                    disabled={busyId === o.id || o.status === st}
-                    onClick={() => updateOrderStatus(o, st)}
+                    onClick={() => updateStatus(o, st)}
                   >
                     {st}
                   </button>
                 ))}
-                {confirmWa && (
-                  <a className="btn btn-ghost btn-sm" href={confirmWa} target="_blank" rel="noopener noreferrer">
-                    <ChatIcon size={14} /> Send Confirmation
-                  </a>
-                )}
-                {ofdWa && (
-                  <a className="btn btn-ghost btn-sm" href={ofdWa} target="_blank" rel="noopener noreferrer">
-                    <ChatIcon size={14} /> Out for Delivery Msg
-                  </a>
-                )}
-                {(buyer.mobile || o.delivery_mobile) && (
-                  <a className="mini-btn" href={`tel:+91${buyer.mobile || o.delivery_mobile}`} title="Call Buyer">
-                    <PhoneIcon size={15} />
-                  </a>
-                )}
+
+                {/* Single WhatsApp Icon Button matching current stage */}
+                <button
+                  type="button"
+                  title={`Send ${o.status} WhatsApp message`}
+                  aria-label={`Send ${o.status} WhatsApp message`}
+                  className="btn btn-sm btn-ghost"
+                  style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+                  onClick={() => openWhatsAppForCurrentStage(o)}
+                >
+                  <ChatIcon size={15} />
+                  <span style={{ fontSize: 11.5 }}>
+                    {alreadySentForStage ? (
+                      <>
+                        <CheckIcon size={12} /> {o.status} Msg Opened
+                      </>
+                    ) : (
+                      `${o.status} Msg`
+                    )}
+                  </span>
+                </button>
               </div>
             </div>
           );
