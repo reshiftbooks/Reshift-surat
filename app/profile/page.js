@@ -258,29 +258,44 @@ export default function ProfilePage() {
       window.matchMedia("(display-mode: standalone)").matches ||
       window.navigator.standalone === true;
     setIsInstalled(standalone);
+
+    const params = new URLSearchParams(window.location.search);
+    const refParam = (params.get("ref") || "").trim().toUpperCase();
+    if (refParam) {
+      localStorage.setItem("reshift_ref", refParam);
+    }
   }, []);
 
   useEffect(() => {
-    if (!session) return;
+    if (!session?.user?.id) {
+      setAddresses(null);
+      setOrders(null);
+      setReferrals([]);
+      return;
+    }
+    const uid = session.user.id;
+
     supabase
       .from("addresses")
       .select("*")
+      .eq("user_id", uid)
       .order("created_at", { ascending: false })
       .then(({ data }) => setAddresses(data || []));
 
     supabase
       .from("orders")
       .select("*")
+      .eq("user_id", uid)
       .order("created_at", { ascending: false })
       .then(({ data }) => setOrders(data || []));
 
     supabase
       .from("referrals")
       .select("*")
-      .eq("referrer_id", session.user.id)
+      .eq("referrer_id", uid)
       .order("created_at", { ascending: false })
       .then(({ data }) => setReferrals(data || []));
-  }, [session]);
+  }, [session?.user?.id]);
 
   const handleInstallApp = async () => {
     const promptEvent = window.__reshiftInstallPrompt;
@@ -317,9 +332,11 @@ export default function ProfilePage() {
   };
 
   const reloadOrders = async () => {
+    if (!session?.user?.id) return;
     const { data } = await supabase
       .from("orders")
       .select("*")
+      .eq("user_id", session.user.id)
       .order("created_at", { ascending: false });
     setOrders(data || []);
   };
@@ -414,7 +431,7 @@ export default function ProfilePage() {
       pincode: editing.pincode.trim(),
     };
     const { error } = editing.id
-      ? await supabase.from("addresses").update(payload).eq("id", editing.id)
+      ? await supabase.from("addresses").update(payload).eq("id", editing.id).eq("user_id", session.user.id)
       : await supabase.from("addresses").insert(payload);
     setBusy(false);
     if (error) {
@@ -424,6 +441,7 @@ export default function ProfilePage() {
     const { data } = await supabase
       .from("addresses")
       .select("*")
+      .eq("user_id", session.user.id)
       .order("created_at", { ascending: false });
     setAddresses(data || []);
     setEditing(null);
@@ -431,7 +449,11 @@ export default function ProfilePage() {
   };
 
   const deleteAddress = async (addr) => {
-    const { error } = await supabase.from("addresses").delete().eq("id", addr.id);
+    const { error } = await supabase
+      .from("addresses")
+      .delete()
+      .eq("id", addr.id)
+      .eq("user_id", session.user.id);
     if (error) {
       pushToast(error.message, "error");
       return;
@@ -455,7 +477,6 @@ export default function ProfilePage() {
       <div className="eyebrow">Account</div>
       <h1 className="page-title">Profile</h1>
 
-      {/* Reader Identity Card */}
       <div className="panel fade-in">
         <div className="profile-head">
           <div
@@ -480,7 +501,6 @@ export default function ProfilePage() {
         </div>
       </div>
 
-      {/* Admin Quick Access */}
       {isAdmin && (
         <div
           className="panel"
@@ -508,7 +528,6 @@ export default function ProfilePage() {
         </div>
       )}
 
-      {/* 1. My Orders (Compact Clickable Rows) */}
       <div className="panel">
         <AccordionHeader
           icon={<CartIcon size={18} />}
@@ -583,7 +602,6 @@ export default function ProfilePage() {
         )}
       </div>
 
-      {/* 2. Refer & Earn */}
       <div className="panel">
         <AccordionHeader
           icon={<span style={{ fontSize: 16, fontWeight: 800 }}>₹</span>}
@@ -633,7 +651,6 @@ export default function ProfilePage() {
         )}
       </div>
 
-      {/* 3. Saved Addresses */}
       <div className="panel">
         <AccordionHeader
           icon={<PinIcon size={18} />}
@@ -784,7 +801,6 @@ export default function ProfilePage() {
         )}
       </div>
 
-      {/* 4. Help & Support */}
       <div className="panel">
         <AccordionHeader
           icon={<ChatIcon size={18} />}
@@ -844,7 +860,6 @@ export default function ProfilePage() {
         )}
       </div>
 
-      {/* 5. Appearance */}
       <div className="panel" style={{ padding: "12px 16px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -859,7 +874,6 @@ export default function ProfilePage() {
         </div>
       </div>
 
-      {/* Compact App Install Row */}
       {!isInstalled && (
         <div className="panel" style={{ padding: "12px 16px" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
@@ -874,12 +888,10 @@ export default function ProfilePage() {
         </div>
       )}
 
-      {/* Sign Out */}
       <button className="btn btn-danger-ghost btn-block mt-14" onClick={signOut}>
         <LogoutIcon size={17} /> Sign Out
       </button>
 
-      {/* Order Detail Bottom Sheet */}
       <OrderDetailModal
         order={selectedOrder}
         busy={busy}
