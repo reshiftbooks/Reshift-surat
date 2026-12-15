@@ -43,8 +43,15 @@ export default function BrowsePage() {
   }, []);
 
   useEffect(() => {
-    if (typeof window !== "undefined" && window.location.search.includes("focus=search")) {
-      setTimeout(() => searchRef.current?.querySelector("input")?.focus(), 300);
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const refParam = (params.get("ref") || "").trim().toUpperCase();
+      if (refParam) {
+        localStorage.setItem("reshift_ref", refParam);
+      }
+      if (params.get("focus") === "search") {
+        setTimeout(() => searchRef.current?.querySelector("input")?.focus(), 300);
+      }
     }
   }, []);
 
@@ -100,7 +107,6 @@ export default function BrowsePage() {
 
   return (
     <main className="page">
-      {/* Spotlight Hero Banner */}
       <section className="hero-banner fade-in">
         <div className="hero-glow" aria-hidden="true" />
         <div className="hero-top-row">
@@ -121,7 +127,6 @@ export default function BrowsePage() {
         </div>
       </section>
 
-      {/* Tactile Search Bar */}
       <div className="search-bar" ref={searchRef} id="catalog-search">
         <SearchIcon size={18} />
         <input
@@ -140,7 +145,6 @@ export default function BrowsePage() {
         )}
       </div>
 
-      {/* Category Pills */}
       <div className="pill-row" role="tablist" aria-label="Categories">
         {CATEGORIES.map((c) => (
           <button
@@ -155,7 +159,6 @@ export default function BrowsePage() {
         ))}
       </div>
 
-      {/* Language + Sort Strip */}
       <div className="filter-row">
         <div className="lang-strip" role="tablist" aria-label="Languages">
           {["All Languages", ...LANGUAGES].map((l) => (
@@ -179,7 +182,6 @@ export default function BrowsePage() {
         </label>
       </div>
 
-      {/* Catalog Grid */}
       <div className="mt-14">
         {loading ? (
           <BookSkeletonGrid count={6} />
