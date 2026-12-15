@@ -98,7 +98,7 @@ function BookForm({ initial, onSubmit, busy, submitLabel, onPolishCover, polishi
       <div className="field">
         <label htmlFor="bf-status">Status</label>
         <select id="bf-status" value={form.status} onChange={set("status")}>
-          {BOOK_STATUSES.map((s) => <option key={s}>{s}</option>)}
+          {[...new Set([...BOOK_STATUSES, "Archived"])].map((s) => <option key={s}>{s}</option>)}
         </select>
       </div>
       <div className="field">
@@ -120,7 +120,7 @@ function BookForm({ initial, onSubmit, busy, submitLabel, onPolishCover, polishi
             <>
               <UploadIcon size={22} />
               <div style={{ marginTop: 6 }}><strong>Upload cover image</strong></div>
-              <div style={{ fontSize: 11.5, marginTop: 3 }}>JPG, PNG or WebP · uploaded to the book-covers bucket</div>
+              <div style={{ fontSize: 11.5, marginTop: 3 }}>JPG, PNG or WebP</div>
             </>
           )}
         </label>
@@ -157,6 +157,7 @@ export default function AdminPage() {
   const [books, setBooks] = useState(null);
   const [userCount, setUserCount] = useState(null);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("All");
   const [addOpen, setAddOpen] = useState(false);
   const [editBook, setEditBook] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -194,7 +195,7 @@ export default function AdminPage() {
     const { count } = await supabase
       .from("sell_requests")
       .select("id", { count: "exact", head: true })
-      .eq("status", "Pending Review");
+      .in("status", ["Pending Review", "Delist Requested"]);
     setPendingCount(count ?? 0);
   };
 
@@ -388,7 +389,41 @@ export default function AdminPage() {
     pushToast(`${book.book_code} marked ${next}`, "success");
   };
 
+  const toggleArchive = async (book) => {
+    const next = book.status === "Archived" ? "Available" : "Archived";
+    setBooks((bs) => bs.map((b) => (b.id === book.id ? { ...b, status: next } : b)));
+    const { error } = await supabase.from("books").update({ status: next }).eq("id", book.id);
+    if (error) {
+      pushToast(error.message, "error");
+      loadBooks();
+      return;
+    }
+    pushToast(
+      next === "Archived"
+        ? `${book.book_code} archived (hidden from buyers)`
+        : `${book.book_code} restored to Available`,
+      "success"
+    );
+  };
+
+  const deleteBookPermanently = async (book) => {
+    if (typeof window !== "undefined") {
+      const ok = window.confirm(
+        `Permanently delete "${book.title}" (${book.book_code})?\n\nTip: If you want to bring it back later, use Archive instead.`
+      );
+      if (!ok) return;
+    }
+    const { error } = await supabase.from("books").delete().eq("id", book.id);
+    if (error) {
+      pushToast(error.message, "error");
+      return;
+    }
+    setBooks((bs) => bs.filter((b) => b.id !== book.id));
+    pushToast(`${book.book_code} permanently deleted`, "success");
+  };
+
   const filtered = (books || []).filter((b) => {
+    if (statusFilter !== "All" && b.status !== statusFilter) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -400,7 +435,8 @@ export default function AdminPage() {
 
   const totalBooks = books?.length ?? 0;
   const available = (books || []).filter((b) => b.status === "Available").length;
-  const sold = totalBooks - available;
+  const sold = (books || []).filter((b) => b.status === "Sold").length;
+  const archived = (books || []).filter((b) => b.status === "Archived").length;
 
   const kpis = [
     { label: "Total Books Listed", value: totalBooks, cls: "" },
@@ -426,7 +462,6 @@ export default function AdminPage() {
         ))}
       </div>
 
-      {/* 6 Separate Clean Admin Tabs */}
       <div className="admin-tabs mt-20 admin-tabs-3" role="tablist" aria-label="Admin sections">
         <button
           role="tab"
@@ -480,139 +515,169 @@ export default function AdminPage() {
         </button>
       </div>
 
-      {tab === "requests" && (
-        <AdminSellRequests onCountChange={setPendingCount} />
-      )}
-
-      {tab === "orders" && (
-        <AdminOrders />
-      )}
-
-      {tab === "coupons" && (
-        <AdminCoupons />
-      )}
-
-      {tab === "offers" && (
-        <AdminAnnouncements />
-      )}
-
-      {tab === "wallet" && (
-        <AdminUsersWallet />
-      )}
+      {tab === "requests" && <AdminSellRequests onCountChange={setPendingCount} />}
+      {tab === "orders" && <AdminOrders />}
+      {tab === "coupons" && <AdminCoupons />}
+      {tab === "offers" && <AdminAnnouncements />}
+      {tab === "wallet" && <AdminUsersWallet />}
 
       {tab === "inventory" && (
-      <>
-      <div className="panel mt-20">
-        <h3 className="panel-title">
-          <PlusIcon size={16} /> Inventory Manager
-          <button className="btn btn-emerald btn-sm" style={{ marginLeft: "auto" }} onClick={() => setAddOpen((v) => !v)}>
-            {addOpen ? "Close Form" : "Add New Book"}
-          </button>
-        </h3>
+        <>
+          <div className="panel mt-20">
+            <h3 className="panel-title">
+              <PlusIcon size={16} /> Inventory Manager
+              <button className="btn btn-emerald btn-sm" style={{ marginLeft: "auto" }} onClick={() => setAddOpen((v) => !v)}>
+                {addOpen ? "Close Form" : "Add New Book"}
+              </button>
+            </h3>
 
-        {addOpen && (
-          <div className="fade-in" style={{ borderTop: "1px solid var(--line)", paddingTop: 16, marginTop: 4, marginBottom: 8 }}>
-            <h4 style={{ margin: "0 0 14px", fontSize: 13.5 }}>Add a new book — the book code is assigned automatically (BK-{(totalBooks || 0) + 1}+)</h4>
-            <BookForm initial={EMPTY_BOOK} onSubmit={addBook} busy={busy} submitLabel="Add to Catalog" />
-          </div>
-        )}
+            {addOpen && (
+              <div className="fade-in" style={{ borderTop: "1px solid var(--line)", paddingTop: 16, marginTop: 4, marginBottom: 8 }}>
+                <h4 style={{ margin: "0 0 14px", fontSize: 13.5 }}>Add a new book — the book code is assigned automatically (BK-{(totalBooks || 0) + 1}+)</h4>
+                <BookForm initial={EMPTY_BOOK} onSubmit={addBook} busy={busy} submitLabel="Add to Catalog" />
+              </div>
+            )}
 
-        <div className="search-bar mt-14" style={{ marginBottom: 12 }}>
-          <SearchIcon size={17} />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search inventory by title, author, or code…"
-            aria-label="Search inventory"
-          />
-        </div>
+            <div className="pill-row" style={{ paddingTop: 6, paddingBottom: 4 }}>
+              {["All", "Available", "Sold", "Archived"].map((st) => {
+                const cnt =
+                  st === "All"
+                    ? totalBooks
+                    : st === "Available"
+                      ? available
+                      : st === "Sold"
+                        ? sold
+                        : archived;
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    className={`pill ${statusFilter === st ? "active" : ""}`}
+                    onClick={() => setStatusFilter(st)}
+                  >
+                    {st} ({cnt})
+                  </button>
+                );
+              })}
+            </div>
 
-        {books === null ? (
-          <PanelSkeleton lines={4} />
-        ) : filtered.length === 0 ? (
-          <div className="empty">
-            <div className="empty-title">No books found</div>
-            <p>Adjust your search or add your first book.</p>
-          </div>
-        ) : (
-          <div className="inv-table-wrap">
-            <table className="inv-table">
-              <thead>
-                <tr>
-                  <th>Book</th>
-                  <th>Code</th>
-                  <th>Category</th>
-                  <th>MRP</th>
-                  <th>Price</th>
-                  <th>Condition</th>
-                  <th>Status</th>
-                  <th style={{ textAlign: "right" }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((b) => (
-                  <tr key={b.id}>
-                    <td>
-                      <div className="inv-book-cell">
-                        {b.cover_url && <img className="inv-thumb" src={b.cover_url} alt="" />}
-                        <div style={{ minWidth: 0 }}>
-                          <div className="inv-title">{b.title}</div>
-                          <div className="inv-author">{b.author}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="inv-code">{b.book_code}</td>
-                    <td>{b.category}</td>
-                    <td className="muted" style={{ textDecoration: "line-through" }}>{inr(b.printed_mrp)}</td>
-                    <td style={{ fontWeight: 700, color: "var(--emerald-deep)" }}>{inr(b.selling_price)}</td>
-                    <td>{b.condition_grade}</td>
-                    <td>
-                      <button
-                        className={`status-toggle ${b.status === "Available" ? "available" : "sold"}`}
-                        onClick={() => toggleStatus(b)}
-                        aria-label={`Toggle status for ${b.title}`}
-                      >
-                        {b.status}
-                      </button>
-                    </td>
-                    <td>
-                      <div className="row-actions">
-                        <button className="mini-btn" aria-label={`Edit ${b.title}`} onClick={() => setEditBook(b)}>
-                          <EditIcon size={15} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {editBook && (
-        <div className="overlay open" onClick={() => setEditBook(null)} role="dialog" aria-modal="true" aria-label={`Edit ${editBook.title}`}>
-          <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="sheet-handle" />
-            <button className="sheet-close" onClick={() => setEditBook(null)} aria-label="Close">
-              <CloseIcon size={17} />
-            </button>
-            <div className="auth-body">
-              <div className="eyebrow">{editBook.book_code}</div>
-              <h2 className="auth-title">Edit book details</h2>
-              <BookForm
-                initial={{ ...EMPTY_BOOK, ...editBook, printed_mrp: String(editBook.printed_mrp), selling_price: String(editBook.selling_price) }}
-                onSubmit={saveEdit}
-                busy={busy}
-                submitLabel="Save Changes"
-                onPolishCover={polishBookCover}
-                polishing={polishing}
+            <div className="search-bar mt-8" style={{ marginBottom: 12 }}>
+              <SearchIcon size={17} />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search inventory by title, author, or code…"
+                aria-label="Search inventory"
               />
             </div>
+
+            {books === null ? (
+              <PanelSkeleton lines={4} />
+            ) : filtered.length === 0 ? (
+              <div className="empty">
+                <div className="empty-title">No books found</div>
+                <p>Adjust your search or add your first book.</p>
+              </div>
+            ) : (
+              <div className="inv-table-wrap">
+                <table className="inv-table">
+                  <thead>
+                    <tr>
+                      <th>Book</th>
+                      <th>Code</th>
+                      <th>Category</th>
+                      <th>MRP</th>
+                      <th>Price</th>
+                      <th>Condition</th>
+                      <th>Status</th>
+                      <th style={{ textAlign: "right" }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.map((b) => (
+                      <tr key={b.id} style={{ opacity: b.status === "Archived" ? 0.65 : 1 }}>
+                        <td>
+                          <div className="inv-book-cell">
+                            {b.cover_url && <img className="inv-thumb" src={b.cover_url} alt="" />}
+                            <div style={{ minWidth: 0 }}>
+                              <div className="inv-title">{b.title}</div>
+                              <div className="inv-author">{b.author}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="inv-code">{b.book_code}</td>
+                        <td>{b.category}</td>
+                        <td className="muted" style={{ textDecoration: "line-through" }}>{inr(b.printed_mrp)}</td>
+                        <td style={{ fontWeight: 700, color: "var(--emerald-deep)" }}>{inr(b.selling_price)}</td>
+                        <td>{b.condition_grade}</td>
+                        <td>
+                          <button
+                            className={`status-toggle ${b.status === "Available" ? "available" : "sold"}`}
+                            onClick={() => toggleStatus(b)}
+                            aria-label={`Toggle status for ${b.title}`}
+                          >
+                            {b.status}
+                          </button>
+                        </td>
+                        <td>
+                          <div className="row-actions" style={{ gap: 6, justifyContent: "flex-end" }}>
+                            <button
+                              className="mini-btn"
+                              aria-label={`Edit ${b.title}`}
+                              title="Edit"
+                              onClick={() => setEditBook(b)}
+                            >
+                              <EditIcon size={15} />
+                            </button>
+                            <button
+                              className="mini-btn"
+                              title={b.status === "Archived" ? "Unarchive (Make Live)" : "Archive (Hide)"}
+                              onClick={() => toggleArchive(b)}
+                              style={{ fontSize: 11, padding: "4px 8px" }}
+                            >
+                              {b.status === "Archived" ? "Restore" : "Archive"}
+                            </button>
+                            <button
+                              className="mini-btn"
+                              title="Delete Permanently"
+                              onClick={() => deleteBookPermanently(b)}
+                              style={{ color: "#dc2626", fontSize: 11, padding: "4px 8px" }}
+                            >
+                              Del
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
-        </div>
-      )}
-      </>
+
+          {editBook && (
+            <div className="overlay open" onClick={() => setEditBook(null)} role="dialog" aria-modal="true" aria-label={`Edit ${editBook.title}`}>
+              <div className="sheet" onClick={(e) => e.stopPropagation()}>
+                <div className="sheet-handle" />
+                <button className="sheet-close" onClick={() => setEditBook(null)} aria-label="Close">
+                  <CloseIcon size={17} />
+                </button>
+                <div className="auth-body">
+                  <div className="eyebrow">{editBook.book_code}</div>
+                  <h2 className="auth-title">Edit book details</h2>
+                  <BookForm
+                    initial={{ ...EMPTY_BOOK, ...editBook, printed_mrp: String(editBook.printed_mrp), selling_price: String(editBook.selling_price) }}
+                    onSubmit={saveEdit}
+                    busy={busy}
+                    submitLabel="Save Changes"
+                    onPolishCover={polishBookCover}
+                    polishing={polishing}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+        </>
       )}
     </main>
   );
