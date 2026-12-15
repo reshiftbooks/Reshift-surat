@@ -11,7 +11,7 @@ import { AlertIcon, SearchIcon, HeartIcon, ShieldIcon, WalletIcon } from "@/comp
 
 export default function BrowsePage() {
   const searchRef = useRef(null);
-  const { wishlistIds, session, requireAuth } = useApp();
+  const { wishlist, session, setAuthModal } = useApp();
 
   const [books, setBooks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -21,6 +21,17 @@ export default function BrowsePage() {
   const [language, setLanguage] = useState("All Languages");
   const [sort, setSort] = useState("newest");
   const [selected, setSelected] = useState(null);
+
+  const wishlistIds = useMemo(() => {
+    const list = Array.isArray(wishlist) ? wishlist : [];
+    return new Set(list.map((item) => item?.id).filter(Boolean));
+  }, [wishlist]);
+
+  const openAuth = (mode = "login") => {
+    if (typeof setAuthModal === "function") {
+      setAuthModal(mode);
+    }
+  };
 
   const fetchBooks = async () => {
     setLoading(true);
@@ -33,7 +44,7 @@ export default function BrowsePage() {
       setLoadError(error.message);
       setBooks([]);
     } else {
-      setBooks(data || []);
+      setBooks(Array.isArray(data) ? data : []);
     }
     setLoading(false);
   };
@@ -60,7 +71,7 @@ export default function BrowsePage() {
     const isAvailable = (b) => b.status === "Available";
     const isSold = (b) => b.status === "Sold";
 
-    let list = books;
+    let list = Array.isArray(books) ? books : [];
     if (category === "Bestsellers") {
       list = list.filter((b) => b.is_bestseller && isAvailable(b));
     } else if (category === "Saved") {
@@ -81,7 +92,8 @@ export default function BrowsePage() {
     if (q) {
       list = list.filter(
         (b) =>
-          b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q)
+          (b.title || "").toLowerCase().includes(q) ||
+          (b.author || "").toLowerCase().includes(q)
       );
     }
     const sorted = [...list];
@@ -89,7 +101,9 @@ export default function BrowsePage() {
       sorted.sort((a, b) => Number(a.selling_price) - Number(b.selling_price));
     } else if (sort === "discount") {
       sorted.sort(
-        (a, b) => discountPct(b.printed_mrp, b.selling_price) - discountPct(a.printed_mrp, a.selling_price)
+        (a, b) =>
+          discountPct(b.printed_mrp, b.selling_price) -
+          discountPct(a.printed_mrp, a.selling_price)
       );
     } else {
       const ts = (b) => new Date(b.updated_at || b.created_at || 0).getTime();
@@ -137,6 +151,7 @@ export default function BrowsePage() {
         />
         {query && (
           <button
+            type="button"
             onClick={() => setQuery("")}
             className="clear-search-btn"
           >
@@ -149,6 +164,7 @@ export default function BrowsePage() {
         {CATEGORIES.map((c) => (
           <button
             key={c.id}
+            type="button"
             role="tab"
             aria-selected={category === c.id}
             className={`pill ${category === c.id ? "active" : ""}`}
@@ -164,6 +180,7 @@ export default function BrowsePage() {
           {["All Languages", ...LANGUAGES].map((l) => (
             <button
               key={l}
+              type="button"
               role="tab"
               aria-selected={language === l}
               className={`lang-pill ${language === l ? "active" : ""}`}
@@ -190,7 +207,7 @@ export default function BrowsePage() {
             <div className="empty-icon"><AlertIcon size={24} /></div>
             <div className="empty-title">Could not load catalog</div>
             <p>{loadError}</p>
-            <button className="btn btn-primary btn-sm mt-14" onClick={fetchBooks}>
+            <button type="button" className="btn btn-primary btn-sm mt-14" onClick={fetchBooks}>
               Retry
             </button>
           </div>
@@ -203,7 +220,7 @@ export default function BrowsePage() {
               <>
                 <div className="empty-title">Sign in for Saved Books</div>
                 <p>Save any book to build your reading wishlist.</p>
-                <button className="btn btn-primary btn-sm mt-14" onClick={() => requireAuth("signup")}>
+                <button type="button" className="btn btn-primary btn-sm mt-14" onClick={() => openAuth("signup")}>
                   Sign In
                 </button>
               </>
@@ -219,6 +236,7 @@ export default function BrowsePage() {
                 <p>Try clearing filters or searching another title.</p>
                 {hasActiveFilters && (
                   <button
+                    type="button"
                     className="btn btn-ghost btn-sm mt-14"
                     onClick={() => { setQuery(""); setCategory("All Books"); setLanguage("All Languages"); }}
                   >
