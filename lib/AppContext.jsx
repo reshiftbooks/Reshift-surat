@@ -6,9 +6,12 @@ import { supabase } from "./supabase";
 const AppContext = createContext({
   session: null,
   profile: null,
+  walletBalance: 0,
   refreshProfile: async () => {},
   authModal: null,
   setAuthModal: () => {},
+  cartOpen: false,
+  setCartOpen: () => {},
   cart: [],
   setCart: () => {},
   addToCart: () => {},
@@ -24,6 +27,7 @@ export function AppProvider({ children }) {
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
   const [authModal, setAuthModal] = useState(null);
+  const [cartOpen, setCartOpen] = useState(false);
   const [cart, setCart] = useState([]);
   const [cartHydratedFor, setCartHydratedFor] = useState(null);
   const [toasts, setToasts] = useState([]);
@@ -152,15 +156,19 @@ export function AppProvider({ children }) {
   }, [pushToast]);
 
   const safeToasts = Array.isArray(toasts) ? toasts : [];
+  const walletBalance = Number(profile?.wallet_balance || 0);
 
   return (
     <AppContext.Provider
       value={{
         session,
         profile,
-        refreshProfile: () => session?.user?.id && loadProfile(session.user.id),
+        walletBalance,
+        refreshProfile: () => (session?.user?.id ? loadProfile(session.user.id) : Promise.resolve()),
         authModal,
         setAuthModal,
+        cartOpen,
+        setCartOpen,
         cart: Array.isArray(cart) ? cart : [],
         setCart,
         addToCart,
