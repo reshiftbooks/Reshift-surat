@@ -19,6 +19,7 @@ import {
   ChatIcon,
   SunIcon,
   MoonIcon,
+  WalletIcon,
 } from "@/components/Icons";
 
 const EMPTY_ADDR = { house: "", apartment: "", street: "", area: "Varachha", pincode: "" };
@@ -36,7 +37,7 @@ const FAQS = [
   },
   {
     q: "How does Resell / Buyback work?",
-    a: "Once delivered, open My Orders and tap Resell on any book to earn 15%–20% wallet credit.",
+    a: "Once delivered, open My Orders and tap Resell on any book to earn wallet credit on pickup.",
   },
   {
     q: "Order cancellation policy?",
@@ -244,11 +245,18 @@ export default function ProfilePage() {
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [orders, setOrders] = useState(null);
+  const [myListings, setMyListings] = useState([]);
+  const [walletTxns, setWalletTxns] = useState([]);
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [isInstalled, setIsInstalled] = useState(false);
   const [referrals, setReferrals] = useState([]);
   const [activeSection, setActiveSection] = useState(null);
   const [openFaq, setOpenFaq] = useState(null);
+
+  // Delist / price revision modal state
+  const [delistTarget, setDelistTarget] = useState(null);
+  const [delistReason, setDelistReason] = useState("Want a higher payout price");
+  const [wantedPrice, setWantedPrice] = useState("");
 
   const toggleSection = (key) =>
     setActiveSection((prev) => (prev === key ? null : key));
@@ -266,35 +274,31 @@ export default function ProfilePage() {
     }
   }, []);
 
+  const loadUserData = async (uid) => {
+    const [addrRes, ordRes, refRes, listRes, txnRes] = await Promise.all([
+      supabase.from("addresses").select("*").eq("user_id", uid).order("created_at", { ascending: false }),
+      supabase.from("orders").select("*").eq("user_id", uid).order("created_at", { ascending: false }),
+      supabase.from("referrals").select("*").eq("referrer_id", uid).order("created_at", { ascending: false }),
+      supabase.from("sell_requests").select("*").eq("user_id", uid).order("created_at", { ascending: false }),
+      supabase.from("wallet_transactions").select("*").eq("user_id", uid).order("created_at", { ascending: false }).limit(25),
+    ]);
+    setAddresses(addrRes.data || []);
+    setOrders(ordRes.data || []);
+    setReferrals(refRes.data || []);
+    setMyListings(listRes.data || []);
+    setWalletTxns(txnRes.data || []);
+  };
+
   useEffect(() => {
     if (!session?.user?.id) {
       setAddresses(null);
       setOrders(null);
       setReferrals([]);
+      setMyListings([]);
+      setWalletTxns([]);
       return;
     }
-    const uid = session.user.id;
-
-    supabase
-      .from("addresses")
-      .select("*")
-      .eq("user_id", uid)
-      .order("created_at", { ascending: false })
-      .then(({ data }) => setAddresses(data || []));
-
-    supabase
-      .from("orders")
-      .select("*")
-      .eq("user_id", uid)
-      .order("created_at", { ascending: false })
-      .then(({ data }) => setOrders(data || []));
-
-    supabase
-      .from("referrals")
-      .select("*")
-      .eq("referrer_id", uid)
-      .order("created_at", { ascending: false })
-      .then(({ data }) => setReferrals(data || []));
+    loadUserData(session.user.id);
   }, [session?.user?.id]);
 
   const handleInstallApp = async () => {
@@ -331,16 +335,6 @@ export default function ProfilePage() {
     router.push(`/sell?${qs.toString()}`);
   };
 
-  const reloadOrders = async () => {
-    if (!session?.user?.id) return;
-    const { data } = await supabase
-      .from("orders")
-      .select("*")
-      .eq("user_id", session.user.id)
-      .order("created_at", { ascending: false });
-    setOrders(data || []);
-  };
-
   const cancelOrder = async (o) => {
     setBusy(true);
     const { data, error } = await supabase.rpc("cancel_order", { p_order_id: o.id });
@@ -351,8 +345,88 @@ export default function ProfilePage() {
     }
     pushToast(`Order ${data} cancelled — wallet refunded`, "success");
     setSelectedOrder(null);
-    await reloadOrders();
+    await loadUserData(session.user.id);
     await fetchProfile(session.user.id);
+  };
+
+  const submitDelistRequest = async (e) => {
+    e.preventDefault();
+    if (!delistTarget || busy) return;
+    setBusy(true);
+    const reqPriceNum =
+      delistReason === "Want a higher payout price" && Number(wantedPrice) > 0
+        ? Number(wantedPrice)
+        : null;
+
+    const { error } = await supabase
+      .from("sell_requests")
+      .update({
+        status: "Delist Requested",
+        delist_reason: delistReason,
+        requested_price: reqPriceNum,
+        delist_status: "Pending Admin Review",
+      })
+      .eq("id", delistTarget.id)
+      .eq("user_id", session.user.id);
+
+    setBusy(false);
+    if (error) {
+      pushToast(error.message, "error");
+      return;
+    }
+    pushToast("Request sent to ReShift team!", "success");
+    setDelistTarget(null);
+    setWantedPrice("");
+    await loadUserData(session.user.id);
+  };
+
+  const acceptFinalAdminOffer = async (listing) => {
+    if (!listing || busy) return;
+    setBusy(true);
+    const nextPayout = Number(listing.admin_final_price || listing.payout);
+    const { error } = await supabase
+      .from("sell_requests")
+      .update({
+        status: "Approved - Ready for Pickup",
+        payout: nextPayout,
+        delist_status: "Accepted Final Price",
+        admin_note: null,
+      })
+      .eq("id", listing.id)
+      .eq("user_id", session.user.id);
+
+    setBusy(false);
+    if (error) {
+      pushToast(error.message, "error");
+      return;
+    }
+    pushToast(`Kept live at ${inr(nextPayout)}!`, "success");
+    await loadUserData(session.user.id);
+  };
+
+  const confirmFinalDelist = async (listing) => {
+    if (!listing || busy) return;
+    setBusy(true);
+    if (listing.published_book_id) {
+      await supabase.from("books").update({ status: "Archived" }).eq("id", listing.published_book_id);
+    }
+    const { error } = await supabase
+      .from("sell_requests")
+      .update({
+        status: "Rejected",
+        delist_status: "Delisted",
+        offer_reason: `Unlisted by seller (${listing.delist_reason || "Seller choice"})`,
+      })
+      .eq("id", listing.id)
+      .eq("user_id", session.user.id);
+
+    setBusy(false);
+    if (error) {
+      pushToast(error.message, "error");
+      return;
+    }
+    pushToast("Book removed from catalog", "success");
+    await loadUserData(session.user.id);
   };
 
   if (!session) {
@@ -438,12 +512,7 @@ export default function ProfilePage() {
       pushToast(error.message, "error");
       return;
     }
-    const { data } = await supabase
-      .from("addresses")
-      .select("*")
-      .eq("user_id", session.user.id)
-      .order("created_at", { ascending: false });
-    setAddresses(data || []);
+    await loadUserData(session.user.id);
     setEditing(null);
     pushToast(editing.id ? "Address updated" : "Address saved", "success");
   };
@@ -528,6 +597,7 @@ export default function ProfilePage() {
         </div>
       )}
 
+      {/* 1. My Orders */}
       <div className="panel">
         <AccordionHeader
           icon={<CartIcon size={18} />}
@@ -602,16 +672,167 @@ export default function ProfilePage() {
         )}
       </div>
 
+      {/* 2. My Listings (Sell Requests + Delist / Price Revision) */}
+      <div className="panel">
+        <AccordionHeader
+          icon={<SellIcon size={18} />}
+          title="My Book Listings"
+          subtitle={
+            myListings.length === 0
+              ? "No books submitted for selling yet"
+              : `${myListings.length} listing${myListings.length > 1 ? "s" : ""} · Manage or request delist`
+          }
+          badge={myListings.length ? <span className="chip">{myListings.length}</span> : null}
+          open={activeSection === "listings"}
+          onToggle={() => toggleSection("listings")}
+        />
+
+        {activeSection === "listings" && (
+          <div className="fade-in" style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--line)" }}>
+            {myListings.length === 0 ? (
+              <div className="empty" style={{ padding: "12px 0" }}>
+                <p>You haven&apos;t listed any books yet.</p>
+                <button type="button" className="btn btn-emerald btn-sm mt-8" onClick={() => router.push("/sell")}>
+                  Sell a Book
+                </button>
+              </div>
+            ) : (
+              myListings.map((item) => {
+                const isLive =
+                  item.status === "Approved - Ready for Pickup" ||
+                  item.status === "Approved - Wallet Credited";
+                const hasAdminCounter =
+                  item.status === "Delist Requested" &&
+                  (item.delist_status === "Final Offer Sent" || item.delist_status === "Price Declined");
+
+                return (
+                  <div className="req-card" key={item.id} style={{ marginBottom: 10 }}>
+                    <div className="listing-head">
+                      <div>
+                        <strong style={{ fontSize: 14 }}>{item.title}</strong>
+                        <div className="inv-author">
+                          {item.author} · {item.condition_grade} · Payout: <strong>{inr(item.payout)}</strong>
+                        </div>
+                      </div>
+                      <span className="sr-badge pending">{item.status}</span>
+                    </div>
+
+                    {isLive && (
+                      <div className="meta-line" style={{ marginTop: 6 }}>
+                        Live on catalog — we will schedule pickup as soon as a buyer orders and inform you first.
+                      </div>
+                    )}
+
+                    {item.admin_note && (
+                      <div className="offer-box mt-8" style={{ fontSize: 12.5 }}>
+                        <strong>ReShift Update:</strong> {item.admin_note}
+                        {Number(item.admin_final_price) > 0 && (
+                          <> · Final Offer: <strong>{inr(item.admin_final_price)}</strong></>
+                        )}
+                      </div>
+                    )}
+
+                    {hasAdminCounter ? (
+                      <div className="action-btn-row">
+                        {Number(item.admin_final_price) > 0 && (
+                          <button
+                            type="button"
+                            className="btn btn-emerald btn-sm"
+                            disabled={busy}
+                            onClick={() => acceptFinalAdminOffer(item)}
+                          >
+                            Accept {inr(item.admin_final_price)} &amp; Keep Live
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-danger-ghost btn-sm"
+                          disabled={busy}
+                          onClick={() => confirmFinalDelist(item)}
+                        >
+                          Confirm Final Delist
+                        </button>
+                      </div>
+                    ) : (
+                      isLive && (
+                        <div style={{ marginTop: 8 }}>
+                          <button
+                            type="button"
+                            className="manual-link"
+                            onClick={() => {
+                              setDelistTarget(item);
+                              setDelistReason("Want a higher payout price");
+                              setWantedPrice("");
+                            }}
+                          >
+                            Request Delist / Price Revision →
+                          </button>
+                        </div>
+                      )
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 3. Wallet History */}
+      <div className="panel">
+        <AccordionHeader
+          icon={<WalletIcon size={18} />}
+          title="Wallet Balance & History"
+          subtitle={`Current Balance: ${inr(profile?.wallet_balance || 0)} · ${walletTxns.length} recent entries`}
+          badge={<span className="chip emerald" style={{ fontSize: 10.5 }}>{inr(profile?.wallet_balance || 0)}</span>}
+          open={activeSection === "wallet_hist"}
+          onToggle={() => toggleSection("wallet_hist")}
+        />
+
+        {activeSection === "wallet_hist" && (
+          <div className="fade-in" style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--line)" }}>
+            {walletTxns.length === 0 ? (
+              <p className="meta-line">No wallet transactions logged yet.</p>
+            ) : (
+              walletTxns.map((t) => (
+                <div
+                  key={t.id}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    padding: "8px 0",
+                    borderBottom: "1px solid var(--line-soft)",
+                    gap: 10,
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 600 }}>{t.reason}</div>
+                    <div className="meta-line">
+                      {new Date(t.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+                    </div>
+                  </div>
+                  <strong style={{ color: t.type === "credit" ? "var(--emerald-deep)" : "#dc2626" }}>
+                    {t.type === "credit" ? "+" : "−"} {inr(t.amount)}
+                  </strong>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 4. Refer & Earn */}
       <div className="panel">
         <AccordionHeader
           icon={<span style={{ fontSize: 16, fontWeight: 800 }}>₹</span>}
-          title="Refer & Earn ₹50"
+          title="Refer & Earn"
           subtitle={
             referrals.length > 0
               ? `${referrals.length} invited · ${inr(refEarned)} earned`
               : "Invite friends & earn wallet rewards"
           }
-          badge={<span className="chip emerald" style={{ fontSize: 10.5 }}>₹50 / Friend</span>}
+          badge={<span className="chip emerald" style={{ fontSize: 10.5 }}>Invite Friends</span>}
           open={activeSection === "refer"}
           onToggle={() => toggleSection("refer")}
         />
@@ -619,7 +840,7 @@ export default function ProfilePage() {
         {activeSection === "refer" && (
           <div className="fade-in" style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--line)" }}>
             <p className="meta-line" style={{ marginBottom: 12 }}>
-              Your friend gets <strong>₹25</strong> on signup. You earn <strong>₹15</strong> when they join + <strong>₹35</strong> once their 1st order is delivered.
+              Share your code with friends — bonuses credit automatically once their first order is delivered.
             </p>
             <div
               style={{
@@ -651,6 +872,7 @@ export default function ProfilePage() {
         )}
       </div>
 
+      {/* 5. Saved Addresses */}
       <div className="panel">
         <AccordionHeader
           icon={<PinIcon size={18} />}
@@ -801,6 +1023,7 @@ export default function ProfilePage() {
         )}
       </div>
 
+      {/* 6. Help & Support */}
       <div className="panel">
         <AccordionHeader
           icon={<ChatIcon size={18} />}
@@ -860,6 +1083,7 @@ export default function ProfilePage() {
         )}
       </div>
 
+      {/* 7. Appearance */}
       <div className="panel" style={{ padding: "12px 16px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -899,6 +1123,49 @@ export default function ProfilePage() {
         onResell={resellBook}
         onCancel={cancelOrder}
       />
+
+      {delistTarget && (
+        <div className="overlay open" onClick={() => setDelistTarget(null)} role="dialog" aria-modal="true">
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="sheet-handle" />
+            <button className="sheet-close" onClick={() => setDelistTarget(null)} aria-label="Close">
+              <CloseIcon size={17} />
+            </button>
+            <div className="auth-body">
+              <div className="eyebrow">Listing Request</div>
+              <h2 className="auth-title" style={{ marginBottom: 8 }}>{delistTarget.title}</h2>
+              <p className="meta-line" style={{ marginBottom: 12 }}>
+                Current payout: <strong>{inr(delistTarget.payout)}</strong>. Choose why you want to delist or revise price:
+              </p>
+              <form onSubmit={submitDelistRequest}>
+                <div className="field">
+                  <label htmlFor="dl-reason">Reason</label>
+                  <select id="dl-reason" value={delistReason} onChange={(e) => setDelistReason(e.target.value)}>
+                    <option value="Want a higher payout price">Want a higher payout price</option>
+                    <option value="Sold elsewhere / Kept for self">Sold elsewhere / Kept for self</option>
+                    <option value="Changed my mind">Changed my mind</option>
+                  </select>
+                </div>
+                {delistReason === "Want a higher payout price" && (
+                  <div className="field">
+                    <label htmlFor="dl-price">Your Expected Payout Price (₹)</label>
+                    <input
+                      id="dl-price"
+                      value={wantedPrice}
+                      onChange={(e) => setWantedPrice(e.target.value.replace(/\D/g, ""))}
+                      inputMode="numeric"
+                      placeholder="e.g. 120"
+                    />
+                  </div>
+                )}
+                <button type="submit" className="btn btn-emerald btn-block" disabled={busy}>
+                  {busy ? "Sending…" : "Submit Request"}
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
