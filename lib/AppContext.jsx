@@ -3,9 +3,12 @@
 import { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { supabase } from "./supabase";
 
+const ADMIN_EMAILS = ["reshiftbooks@gmail.com"];
+
 const AppContext = createContext({
   session: null,
   profile: null,
+  isAdmin: false,
   walletBalance: 0,
   refreshProfile: async () => {},
   authModal: null,
@@ -17,11 +20,14 @@ const AppContext = createContext({
   addToCart: () => {},
   removeFromCart: () => {},
   clearCart: () => {},
+  wishlist: [],
+  toggleWishlist: () => {},
   signOut: async () => {},
   pushToast: () => {},
 });
 
 const getCartStorageKey = (userId) => `reshift_cart_${userId || "guest"}`;
+const getWishStorageKey = (userId) => `reshift_wish_${userId || "guest"}`;
 
 export function AppProvider({ children }) {
   const [session, setSession] = useState(null);
@@ -30,6 +36,8 @@ export function AppProvider({ children }) {
   const [cartOpen, setCartOpen] = useState(false);
   const [cart, setCart] = useState([]);
   const [cartHydratedFor, setCartHydratedFor] = useState(null);
+  const [wishlist, setWishlist] = useState([]);
+  const [wishHydratedFor, setWishHydratedFor] = useState(null);
   const [toasts, setToasts] = useState([]);
 
   const pushToast = useCallback((message, type = "info") => {
@@ -72,6 +80,7 @@ export function AppProvider({ children }) {
       if (event === "SIGNED_OUT" || !nextSession?.user?.id) {
         setProfile(null);
         setCart([]);
+        setWishlist([]);
         if (typeof window !== "undefined") {
           try {
             localStorage.removeItem(getCartStorageKey("guest"));
@@ -88,6 +97,7 @@ export function AppProvider({ children }) {
     };
   }, [loadProfile]);
 
+  // Load user-specific cart whenever active user changes
   useEffect(() => {
     if (typeof window === "undefined") return;
     const activeId = session?.user?.id || "guest";
@@ -101,14 +111,39 @@ export function AppProvider({ children }) {
     setCartHydratedFor(activeId);
   }, [session?.user?.id]);
 
+  // Persist cart strictly under active user's key
   useEffect(() => {
     if (typeof window === "undefined") return;
     const activeId = session?.user?.id || "guest";
     if (cartHydratedFor !== activeId) return;
     try {
-      localStorage.setItem(getCartStorageKey(activeId), JSON.stringify(cart));
+      localStorage.setItem(getCartStorageKey(activeId), JSON.stringify(Array.isArray(cart) ? cart : []));
     } catch {}
   }, [cart, session?.user?.id, cartHydratedFor]);
+
+  // Load user-specific wishlist whenever active user changes
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const activeId = session?.user?.id || "guest";
+    try {
+      const raw = localStorage.getItem(getWishStorageKey(activeId));
+      const parsed = raw ? JSON.parse(raw) : [];
+      setWishlist(Array.isArray(parsed) ? parsed : []);
+    } catch {
+      setWishlist([]);
+    }
+    setWishHydratedFor(activeId);
+  }, [session?.user?.id]);
+
+  // Persist wishlist strictly under active user's key
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const activeId = session?.user?.id || "guest";
+    if (wishHydratedFor !== activeId) return;
+    try {
+      localStorage.setItem(getWishStorageKey(activeId), JSON.stringify(Array.isArray(wishlist) ? wishlist : []));
+    } catch {}
+  }, [wishlist, session?.user?.id, wishHydratedFor]);
 
   const addToCart = useCallback(
     (book) => {
@@ -142,11 +177,29 @@ export function AppProvider({ children }) {
     }
   }, [session?.user?.id]);
 
+  const toggleWishlist = useCallback(
+    (book) => {
+      if (!book?.id) return;
+      setWishlist((prev) => {
+        const list = Array.isArray(prev) ? prev : [];
+        const exists = list.some((item) => item.id === book.id);
+        if (exists) {
+          pushToast(`Removed "${book.title}" from saved books.`, "info");
+          return list.filter((item) => item.id !== book.id);
+        }
+        pushToast(`Saved "${book.title}" to wishlist.`, "success");
+        return [...list, book];
+      });
+    },
+    [pushToast]
+  );
+
   const signOut = useCallback(async () => {
     await supabase.auth.signOut();
     setSession(null);
     setProfile(null);
     setCart([]);
+    setWishlist([]);
     if (typeof window !== "undefined") {
       try {
         localStorage.removeItem(getCartStorageKey("guest"));
@@ -156,24 +209,35 @@ export function AppProvider({ children }) {
   }, [pushToast]);
 
   const safeToasts = Array.isArray(toasts) ? toasts : [];
+  const safeCart = Array.isArray(cart) ? cart : [];
+  const safeWishlist = Array.isArray(wishlist) ? wishlist : [];
   const walletBalance = Number(profile?.wallet_balance || 0);
+  const emailLower = (session?.user?.email || "").toLowerCase();
+  const isAdmin = Boolean(
+    profile?.is_admin === true ||
+      profile?.role === "admin" ||
+      ADMIN_EMAILS.includes(emailLower)
+  );
 
   return (
     <AppContext.Provider
       value={{
         session,
         profile,
+        isAdmin,
         walletBalance,
         refreshProfile: () => (session?.user?.id ? loadProfile(session.user.id) : Promise.resolve()),
         authModal,
         setAuthModal,
         cartOpen,
         setCartOpen,
-        cart: Array.isArray(cart) ? cart : [],
+        cart: safeCart,
         setCart,
         addToCart,
         removeFromCart,
         clearCart,
+        wishlist: safeWishlist,
+        toggleWishlist,
         signOut,
         pushToast,
       }}
