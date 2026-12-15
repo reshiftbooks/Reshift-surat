@@ -1,9 +1,12 @@
 "use client";
 
-import { createContext, useContext, useState, useEffect, useCallback } from "react";
+import { createContext, useContext, useState, useEffect, useCallback, useMemo } from "react";
 import { supabase } from "./supabase";
 
 const ADMIN_EMAILS = ["reshiftbooks@gmail.com"];
+
+const getCartStorageKey = (userId) => `reshift_cart_${userId || "guest"}`;
+const getWishStorageKey = (userId) => `reshift_wish_${userId || "guest"}`;
 
 const AppContext = createContext({
   session: null,
@@ -13,6 +16,7 @@ const AppContext = createContext({
   refreshProfile: async () => {},
   authModal: null,
   setAuthModal: () => {},
+  requireAuth: () => false,
   cartOpen: false,
   setCartOpen: () => {},
   cart: [],
@@ -21,15 +25,13 @@ const AppContext = createContext({
   removeFromCart: () => {},
   clearCart: () => {},
   wishlist: [],
+  wishlistIds: new Set(),
   toggleWishlist: () => {},
   toasts: [],
   pushToast: () => {},
   dismissToast: () => {},
   signOut: async () => {},
 });
-
-const getCartStorageKey = (userId) => `reshift_cart_${userId || "guest"}`;
-const getWishStorageKey = (userId) => `reshift_wish_${userId || "guest"}`;
 
 export function AppProvider({ children }) {
   const [session, setSession] = useState(null);
@@ -67,6 +69,15 @@ export function AppProvider({ children }) {
     setProfile(data || null);
   }, []);
 
+  const requireAuth = useCallback(
+    (mode = "login") => {
+      if (session?.user?.id) return true;
+      setAuthModal(mode || "login");
+      return false;
+    },
+    [session]
+  );
+
   useEffect(() => {
     let active = true;
 
@@ -103,7 +114,6 @@ export function AppProvider({ children }) {
     };
   }, [loadProfile]);
 
-  // Load user-specific cart whenever active user changes
   useEffect(() => {
     if (typeof window === "undefined") return;
     const activeId = session?.user?.id || "guest";
@@ -117,7 +127,6 @@ export function AppProvider({ children }) {
     setCartHydratedFor(activeId);
   }, [session?.user?.id]);
 
-  // Persist cart strictly under active user's key
   useEffect(() => {
     if (typeof window === "undefined") return;
     const activeId = session?.user?.id || "guest";
@@ -130,7 +139,6 @@ export function AppProvider({ children }) {
     } catch {}
   }, [cart, session?.user?.id, cartHydratedFor]);
 
-  // Load user-specific wishlist whenever active user changes
   useEffect(() => {
     if (typeof window === "undefined") return;
     const activeId = session?.user?.id || "guest";
@@ -144,7 +152,6 @@ export function AppProvider({ children }) {
     setWishHydratedFor(activeId);
   }, [session?.user?.id]);
 
-  // Persist wishlist strictly under active user's key
   useEffect(() => {
     if (typeof window === "undefined") return;
     const activeId = session?.user?.id || "guest";
@@ -223,6 +230,10 @@ export function AppProvider({ children }) {
   const safeToasts = Array.isArray(toasts) ? toasts : [];
   const safeCart = Array.isArray(cart) ? cart : [];
   const safeWishlist = Array.isArray(wishlist) ? wishlist : [];
+  const wishlistIds = useMemo(
+    () => new Set(safeWishlist.map((item) => item?.id).filter(Boolean)),
+    [safeWishlist]
+  );
   const walletBalance = Number(profile?.wallet_balance || 0);
   const emailLower = (session?.user?.email || "").toLowerCase();
   const isAdmin = Boolean(
@@ -241,6 +252,7 @@ export function AppProvider({ children }) {
         refreshProfile: () => (session?.user?.id ? loadProfile(session.user.id) : Promise.resolve()),
         authModal,
         setAuthModal,
+        requireAuth,
         cartOpen,
         setCartOpen,
         cart: safeCart,
@@ -249,6 +261,7 @@ export function AppProvider({ children }) {
         removeFromCart,
         clearCart,
         wishlist: safeWishlist,
+        wishlistIds,
         toggleWishlist,
         toasts: safeToasts,
         pushToast,
@@ -263,5 +276,28 @@ export function AppProvider({ children }) {
 
 export function useApp() {
   const ctx = useContext(AppContext);
-  return ctx || {};
+  return ctx || {
+    session: null,
+    profile: null,
+    isAdmin: false,
+    walletBalance: 0,
+    refreshProfile: async () => {},
+    authModal: null,
+    setAuthModal: () => {},
+    requireAuth: () => false,
+    cartOpen: false,
+    setCartOpen: () => {},
+    cart: [],
+    setCart: () => {},
+    addToCart: () => {},
+    removeFromCart: () => {},
+    clearCart: () => {},
+    wishlist: [],
+    wishlistIds: new Set(),
+    toggleWishlist: () => {},
+    toasts: [],
+    pushToast: () => {},
+    dismissToast: () => {},
+    signOut: async () => {},
+  };
 }
