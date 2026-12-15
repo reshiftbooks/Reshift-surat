@@ -9,17 +9,18 @@ const pillClass = (grade) =>
   grade === "Mint" ? "mint" : grade === "Fair" ? "fair" : "good";
 
 export default function BookCard({ book, onOpen }) {
-  const { wishlist, toggleWishlist } = useApp();
+  const { wishlist, wishlistIds, toggleWishlist } = useApp();
 
-  const wishlistIds = useMemo(() => {
+  const safeWishlistIds = useMemo(() => {
+    if (wishlistIds instanceof Set) return wishlistIds;
     const list = Array.isArray(wishlist) ? wishlist : [];
     return new Set(list.map((item) => item?.id).filter(Boolean));
-  }, [wishlist]);
+  }, [wishlist, wishlistIds]);
 
   if (!book) return null;
 
   const pct = discountPct(book.printed_mrp, book.selling_price);
-  const saved = Boolean(book?.id && wishlistIds.has(book.id));
+  const saved = Boolean(book?.id && safeWishlistIds.has(book.id));
 
   const handleOpen = () => {
     if (typeof onOpen === "function") {
