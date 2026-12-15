@@ -3,23 +3,36 @@
 import { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { supabase } from "./supabase";
 
-const AppContext = createContext(null);
+const AppContext = createContext({
+  session: null,
+  profile: null,
+  refreshProfile: async () => {},
+  authModal: null,
+  setAuthModal: () => {},
+  cart: [],
+  setCart: () => {},
+  addToCart: () => {},
+  removeFromCart: () => {},
+  clearCart: () => {},
+  signOut: async () => {},
+  pushToast: () => {},
+});
 
 const getCartStorageKey = (userId) => `reshift_cart_${userId || "guest"}`;
 
 export function AppProvider({ children }) {
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
-  const [authModal, setAuthModal] = useState(null); // null | "login" | "signup" | "forgot"
+  const [authModal, setAuthModal] = useState(null);
   const [cart, setCart] = useState([]);
   const [cartHydratedFor, setCartHydratedFor] = useState(null);
   const [toasts, setToasts] = useState([]);
 
   const pushToast = useCallback((message, type = "info") => {
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    setToasts((prev) => [...prev, { id, message, type }]);
+    setToasts((prev) => [...(Array.isArray(prev) ? prev : []), { id, message, type }]);
     setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
+      setToasts((prev) => (Array.isArray(prev) ? prev.filter((t) => t.id !== id) : []));
     }, 3500);
   }, []);
 
@@ -36,7 +49,6 @@ export function AppProvider({ children }) {
     setProfile(data || null);
   }, []);
 
-  // Auth session listener + account switch handling
   useEffect(() => {
     let active = true;
 
@@ -72,7 +84,6 @@ export function AppProvider({ children }) {
     };
   }, [loadProfile]);
 
-  // Load user-specific cart whenever active user changes
   useEffect(() => {
     if (typeof window === "undefined") return;
     const activeId = session?.user?.id || "guest";
@@ -86,7 +97,6 @@ export function AppProvider({ children }) {
     setCartHydratedFor(activeId);
   }, [session?.user?.id]);
 
-  // Save cart strictly under active user's key
   useEffect(() => {
     if (typeof window === "undefined") return;
     const activeId = session?.user?.id || "guest";
@@ -100,20 +110,21 @@ export function AppProvider({ children }) {
     (book) => {
       if (!book?.id) return;
       setCart((prev) => {
-        const exists = prev.some((item) => item.id === book.id);
+        const list = Array.isArray(prev) ? prev : [];
+        const exists = list.some((item) => item.id === book.id);
         if (exists) {
           pushToast("Book is already in your cart.", "info");
-          return prev;
+          return list;
         }
         pushToast(`Added "${book.title}" to cart.`, "success");
-        return [...prev, book];
+        return [...list, book];
       });
     },
     [pushToast]
   );
 
   const removeFromCart = useCallback((bookId) => {
-    setCart((prev) => prev.filter((item) => item.id !== bookId));
+    setCart((prev) => (Array.isArray(prev) ? prev.filter((item) => item.id !== bookId) : []));
   }, []);
 
   const clearCart = useCallback(() => {
@@ -140,6 +151,8 @@ export function AppProvider({ children }) {
     pushToast("Signed out.", "info");
   }, [pushToast]);
 
+  const safeToasts = Array.isArray(toasts) ? toasts : [];
+
   return (
     <AppContext.Provider
       value={{
@@ -148,7 +161,7 @@ export function AppProvider({ children }) {
         refreshProfile: () => session?.user?.id && loadProfile(session.user.id),
         authModal,
         setAuthModal,
-        cart,
+        cart: Array.isArray(cart) ? cart : [],
         setCart,
         addToCart,
         removeFromCart,
@@ -159,7 +172,7 @@ export function AppProvider({ children }) {
     >
       {children}
 
-      {toasts.length > 0 && (
+      {safeToasts.length > 0 && (
         <div
           style={{
             position: "fixed",
@@ -174,7 +187,7 @@ export function AppProvider({ children }) {
             pointerEvents: "none",
           }}
         >
-          {toasts.map((t) => (
+          {safeToasts.map((t) => (
             <div
               key={t.id}
               style={{
@@ -203,8 +216,5 @@ export function AppProvider({ children }) {
 
 export function useApp() {
   const ctx = useContext(AppContext);
-  if (!ctx) {
-    throw new Error("useApp must be used inside AppProvider");
-  }
-  return ctx;
+  return ctx || {};
 }
