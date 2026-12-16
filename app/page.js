@@ -11,7 +11,7 @@ import { AlertIcon, SearchIcon, HeartIcon, ShieldIcon, WalletIcon } from "@/comp
 
 export default function BrowsePage() {
   const searchRef = useRef(null);
-  const { wishlist, wishlistIds, session, setAuthModal } = useApp();
+  const { wishlistIds, session, requireAuth } = useApp();
 
   const [books, setBooks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -21,18 +21,6 @@ export default function BrowsePage() {
   const [language, setLanguage] = useState("All Languages");
   const [sort, setSort] = useState("newest");
   const [selected, setSelected] = useState(null);
-
-  const safeWishlistIds = useMemo(() => {
-    if (wishlistIds instanceof Set) return wishlistIds;
-    const list = Array.isArray(wishlist) ? wishlist : [];
-    return new Set(list.map((item) => item?.id).filter(Boolean));
-  }, [wishlist, wishlistIds]);
-
-  const openAuth = (mode = "login") => {
-    if (typeof setAuthModal === "function") {
-      setAuthModal(mode);
-    }
-  };
 
   const fetchBooks = async () => {
     setLoading(true);
@@ -45,7 +33,7 @@ export default function BrowsePage() {
       setLoadError(error.message);
       setBooks([]);
     } else {
-      setBooks(Array.isArray(data) ? data : []);
+      setBooks(data || []);
     }
     setLoading(false);
   };
@@ -55,35 +43,28 @@ export default function BrowsePage() {
   }, []);
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const refParam = (params.get("ref") || "").trim().toUpperCase();
-      if (refParam) {
-        localStorage.setItem("reshift_ref", refParam);
-      }
-      if (params.get("focus") === "search") {
-        setTimeout(() => searchRef.current?.querySelector("input")?.focus(), 300);
-      }
+    if (typeof window !== "undefined" && window.location.search.includes("focus=search")) {
+      setTimeout(() => searchRef.current?.querySelector("input")?.focus(), 300);
     }
   }, []);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const isAvailable = (b) => b?.status === "Available";
-    const isSold = (b) => b?.status === "Sold";
+    const isAvailable = (b) => b.status === "Available";
+    const isSold = (b) => b.status === "Sold";
 
-    let list = Array.isArray(books) ? books.filter(Boolean) : [];
+    let list = books;
     if (category === "Bestsellers") {
       list = list.filter((b) => b.is_bestseller && isAvailable(b));
     } else if (category === "Saved") {
-      list = list.filter((b) => safeWishlistIds.has(b.id) && b.status !== "Unavailable");
+      list = list.filter((b) => wishlistIds.has(b.id) && b.status !== "Unavailable");
     } else if (category === "Recently Sold") {
       list = list.filter(isSold);
     } else {
       list = list.filter(isAvailable);
       if (category !== "All Books") {
         list = list.filter(
-          (b) => (Array.isArray(b.categories) ? b.categories.includes(category) : false) || b.category === category
+          (b) => (b.categories || []).includes(category) || b.category === category
         );
       }
     }
@@ -93,18 +74,15 @@ export default function BrowsePage() {
     if (q) {
       list = list.filter(
         (b) =>
-          (b.title || "").toLowerCase().includes(q) ||
-          (b.author || "").toLowerCase().includes(q)
+          b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q)
       );
     }
     const sorted = [...list];
     if (sort === "price_asc") {
-      sorted.sort((a, b) => Number(a.selling_price || 0) - Number(b.selling_price || 0));
+      sorted.sort((a, b) => Number(a.selling_price) - Number(b.selling_price));
     } else if (sort === "discount") {
       sorted.sort(
-        (a, b) =>
-          discountPct(b.printed_mrp, b.selling_price) -
-          discountPct(a.printed_mrp, a.selling_price)
+        (a, b) => discountPct(b.printed_mrp, b.selling_price) - discountPct(a.printed_mrp, a.selling_price)
       );
     } else {
       const ts = (b) => new Date(b.updated_at || b.created_at || 0).getTime();
@@ -115,13 +93,14 @@ export default function BrowsePage() {
       }
     }
     return sorted;
-  }, [books, query, category, language, sort, safeWishlistIds]);
+  }, [books, query, category, language, sort, wishlistIds]);
 
   const hasActiveFilters =
     query.trim() !== "" || category !== "All Books" || language !== "All Languages";
 
   return (
     <main className="page">
+      {/* Spotlight Hero Banner */}
       <section className="hero-banner fade-in">
         <div className="hero-glow" aria-hidden="true" />
         <div className="hero-top-row">
@@ -142,6 +121,7 @@ export default function BrowsePage() {
         </div>
       </section>
 
+      {/* Tactile Search Bar */}
       <div className="search-bar" ref={searchRef} id="catalog-search">
         <SearchIcon size={18} />
         <input
@@ -152,7 +132,6 @@ export default function BrowsePage() {
         />
         {query && (
           <button
-            type="button"
             onClick={() => setQuery("")}
             className="clear-search-btn"
           >
@@ -161,11 +140,11 @@ export default function BrowsePage() {
         )}
       </div>
 
+      {/* Category Pills */}
       <div className="pill-row" role="tablist" aria-label="Categories">
-        {(Array.isArray(CATEGORIES) ? CATEGORIES : []).map((c) => (
+        {CATEGORIES.map((c) => (
           <button
             key={c.id}
-            type="button"
             role="tab"
             aria-selected={category === c.id}
             className={`pill ${category === c.id ? "active" : ""}`}
@@ -176,12 +155,12 @@ export default function BrowsePage() {
         ))}
       </div>
 
+      {/* Language + Sort Strip */}
       <div className="filter-row">
         <div className="lang-strip" role="tablist" aria-label="Languages">
-          {["All Languages", ...(Array.isArray(LANGUAGES) ? LANGUAGES : [])].map((l) => (
+          {["All Languages", ...LANGUAGES].map((l) => (
             <button
               key={l}
-              type="button"
               role="tab"
               aria-selected={language === l}
               className={`lang-pill ${language === l ? "active" : ""}`}
@@ -193,13 +172,14 @@ export default function BrowsePage() {
         </div>
         <label className="sort-select" aria-label="Sort books">
           <select value={sort} onChange={(e) => setSort(e.target.value)}>
-            {(Array.isArray(SORT_OPTIONS) ? SORT_OPTIONS : []).map((o) => (
+            {SORT_OPTIONS.map((o) => (
               <option key={o.id} value={o.id}>{o.label}</option>
             ))}
           </select>
         </label>
       </div>
 
+      {/* Catalog Grid */}
       <div className="mt-14">
         {loading ? (
           <BookSkeletonGrid count={6} />
@@ -208,7 +188,7 @@ export default function BrowsePage() {
             <div className="empty-icon"><AlertIcon size={24} /></div>
             <div className="empty-title">Could not load catalog</div>
             <p>{loadError}</p>
-            <button type="button" className="btn btn-primary btn-sm mt-14" onClick={fetchBooks}>
+            <button className="btn btn-primary btn-sm mt-14" onClick={fetchBooks}>
               Retry
             </button>
           </div>
@@ -221,7 +201,7 @@ export default function BrowsePage() {
               <>
                 <div className="empty-title">Sign in for Saved Books</div>
                 <p>Save any book to build your reading wishlist.</p>
-                <button type="button" className="btn btn-primary btn-sm mt-14" onClick={() => openAuth("signup")}>
+                <button className="btn btn-primary btn-sm mt-14" onClick={() => requireAuth("signup")}>
                   Sign In
                 </button>
               </>
@@ -237,7 +217,6 @@ export default function BrowsePage() {
                 <p>Try clearing filters or searching another title.</p>
                 {hasActiveFilters && (
                   <button
-                    type="button"
                     className="btn btn-ghost btn-sm mt-14"
                     onClick={() => { setQuery(""); setCategory("All Books"); setLanguage("All Languages"); }}
                   >

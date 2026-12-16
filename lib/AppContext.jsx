@@ -1,303 +1,428 @@
 "use client";
 
-import { createContext, useContext, useState, useEffect, useCallback, useMemo } from "react";
-import { supabase } from "./supabase";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { useRouter } from "next/navigation";
+import { supabase, ADMIN_EMAIL } from "./supabase";
 
-const ADMIN_EMAILS = ["reshiftbooks@gmail.com"];
+export const AppContext = createContext(null);
 
-const getCartStorageKey = (userId) => `reshift_cart_${userId || "guest"}`;
-const getWishStorageKey = (userId) => `reshift_wish_${userId || "guest"}`;
+export const useApp = () => useContext(AppContext);
 
-const AppContext = createContext({
-  session: null,
-  profile: null,
-  isAdmin: false,
-  walletBalance: 0,
-  refreshProfile: async () => {},
-  authModal: null,
-  setAuthModal: () => {},
-  requireAuth: () => false,
-  cartOpen: false,
-  setCartOpen: () => {},
-  cart: [],
-  setCart: () => {},
-  addToCart: () => {},
-  removeFromCart: () => {},
-  clearCart: () => {},
-  wishlist: [],
-  wishlistIds: new Set(),
-  toggleWishlist: () => {},
-  toasts: [],
-  pushToast: () => {},
-  dismissToast: () => {},
-  signOut: async () => {},
-});
+const CART_KEY = "reshift_cart_v1";
 
 export function AppProvider({ children }) {
+  const router = useRouter();
+
+  // ---- auth state ----
   const [session, setSession] = useState(null);
+  const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
-  const [authModal, setAuthModal] = useState(null);
-  const [cartOpen, setCartOpen] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
+  const isAdmin = (user?.email || "").toLowerCase() === ADMIN_EMAIL;
+
+  // ---- cart ----
   const [cart, setCart] = useState([]);
-  const [cartHydratedFor, setCartHydratedFor] = useState(null);
+  const [cartOpen, setCartOpen] = useState(false);
+
+  // ---- wishlist ----
   const [wishlist, setWishlist] = useState([]);
-  const [wishHydratedFor, setWishHydratedFor] = useState(null);
+
+  // ---- auth modal ----
+  const [authModal, setAuthModal] = useState(null);
+  const pendingActionRef = useRef(null);
+
+  // ---- toasts ----
   const [toasts, setToasts] = useState([]);
 
-  const dismissToast = useCallback((id) => {
-    setToasts((prev) => (Array.isArray(prev) ? prev.filter((t) => t.id !== id) : []));
+  // ---- theme (Light / Dark) ----
+  const [theme, setTheme] = useState("light");
+
+  useEffect(() => {
+    const saved =
+      typeof window !== "undefined" && localStorage.getItem("reshift_theme");
+    if (saved === "dark" || saved === "light") {
+      setTheme(saved);
+      document.documentElement.setAttribute("data-theme", saved);
+    }
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((t) => {
+      const next = t === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      localStorage.setItem("reshift_theme", next);
+      return next;
+    });
   }, []);
 
   const pushToast = useCallback((message, type = "info") => {
-    const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    setToasts((prev) => [...(Array.isArray(prev) ? prev : []), { id, message, type }]);
-    setTimeout(() => {
-      setToasts((prev) => (Array.isArray(prev) ? prev.filter((t) => t.id !== id) : []));
-    }, 3500);
+    const id = Math.random().toString(36).slice(2);
+    setToasts((t) => [...t, { id, message, type }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 2800);
   }, []);
 
-  const loadProfile = useCallback(async (userId) => {
-    if (!userId) {
-      setProfile(null);
+  // ---- cloud + local cart sync helper ----
+  const syncCartIds = useCallback(async (userId, ids) => {
+    try {
+      localStorage.setItem(CART_KEY, JSON.stringify(ids));
+    } catch {}
+    if (!userId) return;
+    await supabase
+      .from("profiles")
+      .update({ cart_book_ids: ids })
+      .eq("id", userId);
+  }, []);
+
+  // ---- hydrate cart books by IDs ----
+  const hydrateCartByIds = useCallback(
+    async (userId, ids) => {
+      const uniqueIds = Array.from(new Set((ids || []).filter(Boolean)));
+      if (!uniqueIds.length) {
+        setCart([]);
+        try {
+          localStorage.setItem(CART_KEY, "[]");
+        } catch {}
+        return;
+      }
+      const { data } = await supabase
+        .from("books")
+        .select("*")
+        .in("id", uniqueIds)
+        .eq("status", "Available");
+
+      const validBooks = data || [];
+      setCart(validBooks);
+
+      const cleanIds = validBooks.map((b) => b.id);
+      try {
+        localStorage.setItem(CART_KEY, JSON.stringify(cleanIds));
+      } catch {}
+      if (
+        userId &&
+        (cleanIds.length !== uniqueIds.length ||
+          cleanIds.some((id, i) => id !== uniqueIds[i]))
+      ) {
+        await supabase
+          .from("profiles")
+          .update({ cart_book_ids: cleanIds })
+          .eq("id", userId);
+      }
+    },
+    []
+  );
+
+  // ---- cart persistence (syncs across PC & Phone) ----
+  const loadCart = useCallback(
+    async (userId = null) => {
+      let localIds = [];
+      try {
+        localIds = JSON.parse(localStorage.getItem(CART_KEY) || "[]");
+      } catch {
+        localIds = [];
+      }
+
+      let cloudIds = [];
+      if (userId) {
+        const { data: prof } = await supabase
+          .from("profiles")
+          .select("cart_book_ids")
+          .eq("id", userId)
+          .maybeSingle();
+        if (Array.isArray(prof?.cart_book_ids)) {
+          cloudIds = prof.cart_book_ids;
+        }
+      }
+
+      const mergedIds = userId
+        ? Array.from(new Set([...cloudIds, ...localIds]))
+        : localIds;
+
+      await hydrateCartByIds(userId, mergedIds);
+    },
+    [hydrateCartByIds]
+  );
+
+  const addToCart = useCallback(
+    (book) => {
+      if (!session) {
+        pendingActionRef.current = { type: "cart", bookId: book.id };
+        setAuthModal("signup");
+        return;
+      }
+      setCart((prev) => {
+        if (prev.some((b) => b.id === book.id)) return prev;
+        const next = [...prev, book];
+        syncCartIds(
+          session.user.id,
+          next.map((b) => b.id)
+        );
+        return next;
+      });
+      pushToast(`${book.title} added to cart`, "success");
+    },
+    [session, pushToast, syncCartIds]
+  );
+
+  // ---- wishlist ----
+  const loadWishlist = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("wishlists")
+      .select("book:books(*)")
+      .order("created_at", { ascending: false });
+    if (error) {
+      setWishlist([]);
       return;
     }
+    setWishlist((data || []).map((r) => r.book).filter(Boolean));
+  }, []);
+
+  const toggleWishlist = useCallback(
+    async (book) => {
+      if (!session) {
+        pendingActionRef.current = { type: "wishlist", bookId: book.id };
+        setAuthModal("signup");
+        return;
+      }
+      const exists = wishlist.some((b) => b.id === book.id);
+      if (exists) {
+        setWishlist((w) => w.filter((b) => b.id !== book.id));
+        const { error } = await supabase
+          .from("wishlists")
+          .delete()
+          .eq("book_id", book.id);
+        if (error) {
+          setWishlist((w) => [...w, book]);
+          pushToast(error.message, "error");
+          return;
+        }
+        pushToast(`Removed ${book.title} from Saved`, "success");
+      } else {
+        setWishlist((w) => [book, ...w]);
+        const { error } = await supabase
+          .from("wishlists")
+          .insert({ book_id: book.id });
+        if (error) {
+          setWishlist((w) => w.filter((b) => b.id !== book.id));
+          pushToast(error.message, "error");
+          return;
+        }
+        pushToast(`Saved ${book.title} to your wishlist`, "success");
+      }
+    },
+    [session, wishlist, pushToast]
+  );
+
+  const removeFromCart = useCallback(
+    (bookId) => {
+      setCart((prev) => {
+        const next = prev.filter((b) => b.id !== bookId);
+        syncCartIds(
+          session?.user?.id,
+          next.map((b) => b.id)
+        );
+        return next;
+      });
+    },
+    [session, syncCartIds]
+  );
+
+  const clearCart = useCallback(() => {
+    setCart([]);
+    syncCartIds(session?.user?.id, []);
+  }, [session, syncCartIds]);
+
+  // ---- auth flow ----
+  const fetchProfile = useCallback(async (userId) => {
+    if (!userId) return;
     const { data } = await supabase
       .from("profiles")
       .select("*")
       .eq("id", userId)
-      .single();
+      .maybeSingle();
     setProfile(data || null);
   }, []);
 
+  const refreshProfile = useCallback(async () => {
+    if (user?.id) {
+      await fetchProfile(user.id);
+    }
+  }, [user, fetchProfile]);
+
+  useEffect(() => {
+    let mounted = true;
+
+    supabase.auth.getSession().then(async ({ data }) => {
+      if (!mounted) return;
+      setSession(data.session || null);
+      setUser(data.session?.user || null);
+      if (data.session?.user) {
+        await fetchProfile(data.session.user.id);
+        await loadCart(data.session.user.id);
+        await loadWishlist();
+      }
+      setAuthReady(true);
+    });
+
+    const { data: sub } = supabase.auth.onAuthStateChange(
+      async (event, newSession) => {
+        if (!mounted) return;
+        setSession(newSession);
+        setUser(newSession?.user || null);
+        if (newSession?.user) {
+          await fetchProfile(newSession.user.id);
+          await loadCart(newSession.user.id);
+          await loadWishlist();
+        } else {
+          setProfile(null);
+          setCart([]);
+          setWishlist([]);
+        }
+      }
+    );
+
+    return () => {
+      mounted = false;
+      sub?.subscription?.unsubscribe();
+    };
+  }, [fetchProfile, loadCart, loadWishlist]);
+
+  // ---- LIVE REALTIME SYNC (Wallet + Cart + Wishlist across PC & Phone) ----
+  useEffect(() => {
+    if (!user?.id) return;
+
+    const channel = supabase
+      .channel(`user-live-sync-${user.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "profiles",
+          filter: `id=eq.${user.id}`,
+        },
+        (payload) => {
+          const updated = payload.new;
+          if (!updated) return;
+          setProfile(updated);
+          if (Array.isArray(updated.cart_book_ids)) {
+            hydrateCartByIds(user.id, updated.cart_book_ids);
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "wishlists",
+          filter: `user_id=eq.${user.id}`,
+        },
+        () => {
+          loadWishlist();
+        }
+      )
+      .subscribe();
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        loadCart(user.id);
+        fetchProfile(user.id);
+        loadWishlist();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      supabase.removeChannel(channel);
+    };
+  }, [user, hydrateCartByIds, loadWishlist, loadCart, fetchProfile]);
+
   const requireAuth = useCallback(
-    (mode = "login") => {
-      if (session?.user?.id) return true;
-      setAuthModal(mode || "login");
+    (mode, action = null) => {
+      if (session) return true;
+      pendingActionRef.current = action;
+      setAuthModal(mode || "signup");
       return false;
     },
     [session]
   );
 
-  useEffect(() => {
-    let active = true;
-
-    supabase.auth.getSession().then(({ data }) => {
-      if (!active) return;
-      const sess = data?.session || null;
-      setSession(sess);
-      if (sess?.user?.id) {
-        loadProfile(sess.user.id);
-      }
-    });
-
-    const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
-      if (!active) return;
-      setSession(nextSession || null);
-
-      if (event === "SIGNED_OUT" || !nextSession?.user?.id) {
-        setProfile(null);
-        setCart([]);
-        setWishlist([]);
-        if (typeof window !== "undefined") {
-          try {
-            localStorage.removeItem(getCartStorageKey("guest"));
-          } catch {}
-        }
-      } else if (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "TOKEN_REFRESHED") {
-        loadProfile(nextSession.user.id);
-      }
-    });
-
-    return () => {
-      active = false;
-      sub?.subscription?.unsubscribe();
-    };
-  }, [loadProfile]);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const activeId = session?.user?.id || "guest";
-    try {
-      const raw = localStorage.getItem(getCartStorageKey(activeId));
-      const parsed = raw ? JSON.parse(raw) : [];
-      setCart(Array.isArray(parsed) ? parsed : []);
-    } catch {
-      setCart([]);
+  const runPendingAction = useCallback(() => {
+    const action = pendingActionRef.current;
+    pendingActionRef.current = null;
+    if (!action) return;
+    if (action.type === "cart" && action.bookId) {
+      supabase
+        .from("books")
+        .select("*")
+        .eq("id", action.bookId)
+        .maybeSingle()
+        .then(({ data }) => {
+          if (data) addToCart(data);
+        });
+    } else if (action.type === "wishlist" && action.bookId) {
+      supabase
+        .from("books")
+        .select("*")
+        .eq("id", action.bookId)
+        .maybeSingle()
+        .then(({ data }) => {
+          if (data) toggleWishlist(data);
+        });
+    } else if (action.type === "navigate" && action.path) {
+      router.push(action.path);
     }
-    setCartHydratedFor(activeId);
-  }, [session?.user?.id]);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const activeId = session?.user?.id || "guest";
-    if (cartHydratedFor !== activeId) return;
-    try {
-      localStorage.setItem(
-        getCartStorageKey(activeId),
-        JSON.stringify(Array.isArray(cart) ? cart : [])
-      );
-    } catch {}
-  }, [cart, session?.user?.id, cartHydratedFor]);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const activeId = session?.user?.id || "guest";
-    try {
-      const raw = localStorage.getItem(getWishStorageKey(activeId));
-      const parsed = raw ? JSON.parse(raw) : [];
-      setWishlist(Array.isArray(parsed) ? parsed : []);
-    } catch {
-      setWishlist([]);
-    }
-    setWishHydratedFor(activeId);
-  }, [session?.user?.id]);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const activeId = session?.user?.id || "guest";
-    if (wishHydratedFor !== activeId) return;
-    try {
-      localStorage.setItem(
-        getWishStorageKey(activeId),
-        JSON.stringify(Array.isArray(wishlist) ? wishlist : [])
-      );
-    } catch {}
-  }, [wishlist, session?.user?.id, wishHydratedFor]);
-
-  const addToCart = useCallback(
-    (book) => {
-      if (!book?.id) return;
-      setCart((prev) => {
-        const list = Array.isArray(prev) ? prev : [];
-        const exists = list.some((item) => item.id === book.id);
-        if (exists) {
-          pushToast("Book is already in your cart.", "info");
-          return list;
-        }
-        pushToast(`Added "${book.title}" to cart.`, "success");
-        return [...list, book];
-      });
-    },
-    [pushToast]
-  );
-
-  const removeFromCart = useCallback((bookId) => {
-    setCart((prev) => (Array.isArray(prev) ? prev.filter((item) => item.id !== bookId) : []));
-  }, []);
-
-  const clearCart = useCallback(() => {
-    setCart([]);
-    if (typeof window !== "undefined") {
-      const activeId = session?.user?.id || "guest";
-      try {
-        localStorage.removeItem(getCartStorageKey(activeId));
-        localStorage.removeItem(getCartStorageKey("guest"));
-      } catch {}
-    }
-  }, [session?.user?.id]);
-
-  const toggleWishlist = useCallback(
-    (book) => {
-      if (!book?.id) return;
-      setWishlist((prev) => {
-        const list = Array.isArray(prev) ? prev : [];
-        const exists = list.some((item) => item.id === book.id);
-        if (exists) {
-          pushToast(`Removed "${book.title}" from saved books.`, "info");
-          return list.filter((item) => item.id !== book.id);
-        }
-        pushToast(`Saved "${book.title}" to wishlist.`, "success");
-        return [...list, book];
-      });
-    },
-    [pushToast]
-  );
+  }, [addToCart, toggleWishlist, router]);
 
   const signOut = useCallback(async () => {
     await supabase.auth.signOut();
-    setSession(null);
     setProfile(null);
     setCart([]);
     setWishlist([]);
-    if (typeof window !== "undefined") {
-      try {
-        localStorage.removeItem(getCartStorageKey("guest"));
-      } catch {}
-    }
-    pushToast("Signed out.", "info");
+    try {
+      localStorage.removeItem(CART_KEY);
+    } catch {}
+    pushToast("Signed out successfully", "success");
   }, [pushToast]);
 
-  const safeToasts = Array.isArray(toasts) ? toasts : [];
-  const safeCart = Array.isArray(cart) ? cart : [];
-  const safeWishlist = Array.isArray(wishlist) ? wishlist : [];
-  const wishlistIds = useMemo(
-    () => new Set(safeWishlist.map((item) => item?.id).filter(Boolean)),
-    [safeWishlist]
-  );
-  const walletBalance = Number(profile?.wallet_balance || 0);
-  const emailLower = (session?.user?.email || "").toLowerCase();
-  const isAdmin = Boolean(
-    profile?.is_admin === true ||
-      profile?.role === "admin" ||
-      ADMIN_EMAILS.includes(emailLower)
-  );
+  const walletBalance = Number(profile?.wallet_balance ?? 0);
 
-  return (
-    <AppContext.Provider
-      value={{
-        session,
-        profile,
-        isAdmin,
-        walletBalance,
-        refreshProfile: () => (session?.user?.id ? loadProfile(session.user.id) : Promise.resolve()),
-        authModal,
-        setAuthModal,
-        requireAuth,
-        cartOpen,
-        setCartOpen,
-        cart: safeCart,
-        setCart,
-        addToCart,
-        removeFromCart,
-        clearCart,
-        wishlist: safeWishlist,
-        wishlistIds,
-        toggleWishlist,
-        toasts: safeToasts,
-        pushToast,
-        dismissToast,
-        signOut,
-      }}
-    >
-      {children}
-    </AppContext.Provider>
-  );
-}
-
-export function useApp() {
-  const ctx = useContext(AppContext);
-  return ctx || {
-    session: null,
-    profile: null,
-    isAdmin: false,
-    walletBalance: 0,
-    refreshProfile: async () => {},
-    authModal: null,
-    setAuthModal: () => {},
-    requireAuth: () => false,
-    cartOpen: false,
-    setCartOpen: () => {},
-    cart: [],
-    setCart: () => {},
-    addToCart: () => {},
-    removeFromCart: () => {},
-    clearCart: () => {},
-    wishlist: [],
-    wishlistIds: new Set(),
-    toggleWishlist: () => {},
-    toasts: [],
-    pushToast: () => {},
-    dismissToast: () => {},
-    signOut: async () => {},
+  const value = {
+    session,
+    user,
+    profile,
+    authReady,
+    isAdmin,
+    walletBalance,
+    fetchProfile,
+    refreshProfile,
+    cart,
+    cartOpen,
+    setCartOpen,
+    addToCart,
+    removeFromCart,
+    clearCart,
+    wishlist,
+    wishlistIds: new Set(wishlist.map((b) => b.id)),
+    toggleWishlist,
+    authModal,
+    setAuthModal,
+    requireAuth,
+    runPendingAction,
+    signOut,
+    pushToast,
+    toasts,
+    theme,
+    toggleTheme,
   };
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
