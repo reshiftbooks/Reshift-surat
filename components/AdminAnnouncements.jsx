@@ -54,6 +54,12 @@ export default function AdminAnnouncements() {
     load();
   }, []);
 
+  const notifyAnnouncementsChanged = () => {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("reshift:announcements-updated"));
+    }
+  };
+
   const create = async (e) => {
     e.preventDefault();
     if (!title.trim() || !message.trim() || busy) return;
@@ -85,30 +91,43 @@ export default function AdminAnnouncements() {
     setStartsAt("");
     setEndsAt("");
     setOpen(false);
-    load();
+    await load();
+    notifyAnnouncementsChanged();
   };
 
   const toggleActive = async (item) => {
     const next = !item.active;
+    const isFuture = item.starts_at && new Date(item.starts_at).getTime() > Date.now();
+    const patch = next && !isFuture
+      ? { active: next, starts_at: new Date().toISOString() }
+      : { active: next };
+
     const { error } = await supabase
       .from("announcements")
-      .update({ active: next })
+      .update(patch)
       .eq("id", item.id);
     if (!error) {
-      setList((prev) => prev.map((x) => (x.id === item.id ? { ...x, active: next } : x)));
+      setList((prev) => prev.map((x) => (x.id === item.id ? { ...x, ...patch } : x)));
       pushToast(next ? "Announcement enabled" : "Hidden from users", "success");
+      notifyAnnouncementsChanged();
     }
   };
 
   const toggleBanner = async (item) => {
     const next = !item.show_banner;
+    const isFuture = item.starts_at && new Date(item.starts_at).getTime() > Date.now();
+    const patch = next && !isFuture
+      ? { show_banner: next, starts_at: new Date().toISOString() }
+      : { show_banner: next };
+
     const { error } = await supabase
       .from("announcements")
-      .update({ show_banner: next })
+      .update(patch)
       .eq("id", item.id);
     if (!error) {
-      setList((prev) => prev.map((x) => (x.id === item.id ? { ...x, show_banner: next } : x)));
+      setList((prev) => prev.map((x) => (x.id === item.id ? { ...x, ...patch } : x)));
       pushToast(next ? "Top Banner turned ON" : "Top Banner turned OFF", "success");
+      notifyAnnouncementsChanged();
     }
   };
 
@@ -117,6 +136,7 @@ export default function AdminAnnouncements() {
     if (!error) {
       setList((prev) => prev.filter((x) => x.id !== item.id));
       pushToast("Announcement deleted", "success");
+      notifyAnnouncementsChanged();
     }
   };
 

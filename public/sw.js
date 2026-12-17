@@ -23,6 +23,8 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith("/_next/") || url.pathname.startsWith("/api/")) return;
+
   // Never cache Supabase API traffic or cross-origin requests
   if (url.pathname.startsWith("/icons/") || url.pathname.endsWith(".png") || url.pathname.endsWith(".jpg") || url.pathname.endsWith(".webmanifest")) {
     event.respondWith(
@@ -30,8 +32,10 @@ self.addEventListener("fetch", (event) => {
         (hit) =>
           hit ||
           fetch(request).then((res) => {
-            const copy = res.clone();
-            caches.open(CACHE).then((c) => c.put(request, copy));
+            if (res && res.ok) {
+              const copy = res.clone();
+              caches.open(CACHE).then((c) => c.put(request, copy));
+            }
             return res;
           })
       )
@@ -39,10 +43,10 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Network-first for everything else, fall back to cache when offline
-  event.respondWith(
-    fetch(request)
-      .then((res) => res)
-      .catch(() => caches.match(request).then((hit) => hit || Response.error()))
-  );
+  if (request.mode === "navigate") {
+    // Network-first for page navigations, fall back to cache when offline
+    event.respondWith(
+      fetch(request).catch(() => caches.match(request).then((hit) => hit || Response.error()))
+    );
+  }
 });

@@ -287,6 +287,9 @@ export default function CartDrawer() {
       refreshProfile();
     }
     setPlaced(data);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("reshift:notifications-updated"));
+    }
     pushToast(`Order ${data.order_code} placed — delivery in 5–7 working days`, "success");
   };
 

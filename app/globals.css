@@ -263,6 +263,13 @@ img { display: block; }
 }
 .btn-danger-ghost:hover { background: #fef2f2; border-color: #fecaca; }
 
+.btn-danger {
+  background: var(--danger);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(220, 38, 38, 0.28);
+}
+.btn-danger:hover { background: #b91c1c; transform: translateY(-1px); }
+
 .btn-sm { padding: 8px 14px; font-size: 13px; border-radius: 10px; }
 .btn-block { width: 100%; }
 
@@ -669,6 +676,70 @@ img { display: block; }
   background: var(--card);
   color: var(--ink);
   box-shadow: var(--shadow-1);
+}
+
+.auth-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.auth-label-row label {
+  margin-bottom: 0;
+}
+
+.auth-text-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--emerald);
+  cursor: pointer;
+}
+
+.auth-text-btn:hover {
+  text-decoration: underline;
+}
+
+.auth-text-btn:disabled {
+  color: var(--faint);
+  cursor: default;
+  text-decoration: none;
+}
+
+.field input.auth-otp-input {
+  text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.45em;
+  padding: 12px 14px 12px calc(14px + 0.45em);
+}
+
+.field input.auth-otp-input::placeholder {
+  color: var(--faint);
+  letter-spacing: 0.45em;
+  opacity: 0.85;
+}
+
+.auth-resend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 7px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.auth-footer-link {
+  margin-top: 14px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
 }
 
 /* ---------- forms ---------- */
@@ -1097,8 +1168,21 @@ textarea { resize: vertical; min-height: 74px; }
 .status-toggle.available:hover { background: #d1fae5; }
 .status-toggle.sold { background: #f3f4f6; border-color: var(--line); color: var(--muted); text-decoration: line-through; }
 .status-toggle.sold:hover { color: var(--ink); text-decoration: none; }
+.status-toggle.archived {
+  background: var(--amber-soft);
+  border-color: var(--amber-line);
+  color: var(--amber);
+}
+.status-toggle.archived:hover { background: #fef3c7; }
 
-.row-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.inv-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.row-actions { display: flex; gap: 6px; justify-content: flex-end; align-items: center; }
 
 .mini-btn {
   width: 32px;
@@ -1115,6 +1199,59 @@ textarea { resize: vertical; min-height: 74px; }
 }
 .mini-btn:hover { border-color: var(--faint); color: var(--ink); box-shadow: var(--shadow-1); }
 .mini-btn:active { transform: scale(0.92); }
+.mini-btn.restore {
+  width: auto;
+  padding: 0 9px;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--emerald-deep);
+  border-color: var(--emerald-line);
+  background: var(--emerald-soft);
+}
+.mini-btn.restore:hover { background: #d1fae5; border-color: var(--emerald); color: var(--emerald-deep); }
+.mini-btn.danger {
+  color: var(--danger);
+  border-color: #fecaca;
+}
+.mini-btn.danger:hover {
+  background: #fef2f2;
+  border-color: var(--danger);
+  color: #b91c1c;
+}
+
+.edit-book-actions {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+html[data-theme="dark"] .status-toggle.archived,
+.dark .status-toggle.archived {
+  background: #231d12;
+  border-color: #4a3818;
+  color: #fcd34d;
+}
+html[data-theme="dark"] .mini-btn.restore,
+.dark .mini-btn.restore {
+  background: #0d261e;
+  border-color: #1b4d3c;
+  color: #34d399;
+}
+html[data-theme="dark"] .mini-btn.danger,
+.dark .mini-btn.danger {
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.35);
+}
+html[data-theme="dark"] .mini-btn.danger:hover,
+.dark .mini-btn.danger:hover {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: #ef4444;
+  color: #fecaca;
+}
 
 .upload-zone {
   border: 1.5px dashed var(--line);

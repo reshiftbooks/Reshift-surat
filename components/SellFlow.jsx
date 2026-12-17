@@ -18,6 +18,7 @@ import {
   PINCODE_RE,
 } from "@/lib/constants";
 import { useApp } from "@/lib/AppContext";
+import { stripSrMeta } from "@/lib/notifications";
 import { CheckIcon, CameraIcon, CloseIcon, SellIcon } from "./Icons";
 
 const CONFIRM_TEXT =
@@ -423,8 +424,8 @@ function ListingModal({ req, onClose, onRefresh }) {
             </div>
           </div>
 
-          {req.status === "On Hold - Action Needed" && req.admin_note && (
-            <div className="notice mt-8">{req.admin_note}</div>
+          {req.status === "On Hold - Action Needed" && stripSrMeta(req.admin_note) && (
+            <div className="notice mt-8">{stripSrMeta(req.admin_note)}</div>
           )}
 
           {req.status === "Rejected" && req.offer_reason && (

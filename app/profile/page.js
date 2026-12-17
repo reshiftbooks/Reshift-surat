@@ -44,7 +44,7 @@ const FAQS = [
   },
 ];
 
-export function calcBuybackCredit(sellingPrice, condition = "Good") {
+function calcBuybackCredit(sellingPrice, condition = "Good") {
   const sp = Number(sellingPrice || 0);
   if (!sp) return 0;
   const pct = condition === "Mint" ? 0.20 : condition === "Good" ? 0.17 : 0.15;

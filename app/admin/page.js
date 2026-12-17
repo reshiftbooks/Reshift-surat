@@ -26,6 +26,30 @@ const EMPTY_BOOK = {
   cover_file: null,
 };
 
+const ArchiveIcon = ({ size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="3" y="4" width="18" height="4" rx="1" />
+    <path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8" />
+    <path d="M10 12h4" />
+  </svg>
+);
+
+const RestoreIcon = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+    <path d="M3 3v5h5" />
+  </svg>
+);
+
+const TrashIcon = ({ size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M3 6h18" />
+    <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
+    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+    <path d="M10 11v6M14 11v6" />
+  </svg>
+);
+
 function BookForm({ initial, onSubmit, busy, submitLabel, onPolishCover, polishing }) {
   const [form, setForm] = useState(initial);
   const [errors, setErrors] = useState({});
@@ -98,7 +122,9 @@ function BookForm({ initial, onSubmit, busy, submitLabel, onPolishCover, polishi
       <div className="field">
         <label htmlFor="bf-status">Status</label>
         <select id="bf-status" value={form.status} onChange={set("status")}>
-          {BOOK_STATUSES.map((s) => <option key={s}>{s}</option>)}
+          {Array.from(new Set([...BOOK_STATUSES, "Archived"])).map((s) => (
+            <option key={s}>{s}</option>
+          ))}
         </select>
       </div>
       <div className="field">
@@ -157,8 +183,12 @@ export default function AdminPage() {
   const [books, setBooks] = useState(null);
   const [userCount, setUserCount] = useState(null);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("All");
   const [addOpen, setAddOpen] = useState(false);
   const [editBook, setEditBook] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [polishing, setPolishing] = useState(false);
   const [tab, setTab] = useState("inventory");
@@ -239,50 +269,40 @@ export default function AdminPage() {
   const polishBookCover = async (form, updateFormCover) => {
     setPolishing(true);
     try {
-      const apiKey = (process.env.NEXT_PUBLIC_OPENAI_API_KEY || "").trim();
-      if (!apiKey) {
-        pushToast("Add NEXT_PUBLIC_OPENAI_API_KEY in Vercel first", "error");
-        return;
-      }
-
-      let imgBlob = form.cover_file || null;
-      if (!imgBlob) {
+      let aiRes;
+      if (form.cover_file) {
+        const fd = new FormData();
+        fd.append("image", form.cover_file, form.cover_file.name || "book.jpg");
+        fd.append("requestId", String(form.book_code || form.id || "book"));
+        fd.append("returnBase64", "true");
+        aiRes = await fetch("/api/studio-cover", {
+          method: "POST",
+          body: fd,
+        });
+      } else {
         const sourceUrl =
           (Array.isArray(form.actual_photos) && form.actual_photos[0]) || form.cover_url;
         if (!sourceUrl) {
           pushToast("No cover image found to polish", "error");
           return;
         }
-        const imgRes = await fetch(sourceUrl);
-        if (!imgRes.ok) throw new Error("Could not load original cover image");
-        imgBlob = await imgRes.blob();
+        aiRes = await fetch("/api/studio-cover", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            imageUrl: sourceUrl,
+            requestId: form.book_code || form.id || "book",
+            returnBase64: true,
+          }),
+        });
       }
-
-      const prompt =
-        "Professional e-commerce studio product photograph of this exact book cover. " +
-        "Keep the exact title, author name, typography, illustrations, colors, and cover layout identical to the reference image. " +
-        "Straighten the book into a clean, centered, upright front-facing angle (3:4 portrait framing) standing slightly angled on a minimal matte pale sage-mint studio surface (#E9F2EE) with a soft natural contact shadow beneath it. " +
-        "Remove any hands, fingers, floor, table clutter, glare, harsh reflections, shadows, or surface marks so the book looks crisp, evenly lit, and uniform with a clean e-commerce catalog.";
-
-      const fd = new FormData();
-      fd.append("model", "gpt-image-1");
-      fd.append("image", imgBlob, "book.jpg");
-      fd.append("prompt", prompt);
-      fd.append("size", "1024x1536");
-      fd.append("quality", "medium");
-
-      const aiRes = await fetch("https://api.openai.com/v1/images/edits", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${apiKey}` },
-        body: fd,
-      });
 
       const aiJson = await aiRes.json();
-      if (!aiRes.ok || !aiJson?.data?.[0]?.b64_json) {
-        throw new Error(aiJson?.error?.message || "Studio generation failed");
+      if (!aiRes.ok || !aiJson?.b64_json) {
+        throw new Error(aiJson?.error || "Studio generation failed");
       }
 
-      const byteChars = atob(aiJson.data[0].b64_json);
+      const byteChars = atob(aiJson.b64_json);
       const byteNums = new Array(byteChars.length);
       for (let i = 0; i < byteChars.length; i++) byteNums[i] = byteChars.charCodeAt(i);
       const studioBlob = new Blob([new Uint8Array(byteNums)], { type: "image/jpeg" });
@@ -376,19 +396,70 @@ export default function AdminPage() {
     }
   };
 
-  const toggleStatus = async (book) => {
-    const next = book.status === "Available" ? "Sold" : "Available";
-    setBooks((bs) => bs.map((b) => (b.id === book.id ? { ...b, status: next } : b)));
-    const { error } = await supabase.from("books").update({ status: next }).eq("id", book.id);
+  const setBookStatus = async (book, nextStatus, successMsg) => {
+    const prevStatus = book.status;
+    setBooks((bs) => (bs || []).map((b) => (b.id === book.id ? { ...b, status: nextStatus } : b)));
+    const { error } = await supabase.from("books").update({ status: nextStatus }).eq("id", book.id);
     if (error) {
       pushToast(error.message, "error");
-      setBooks((bs) => bs.map((b) => (b.id === book.id ? { ...b, status: book.status } : b)));
-      return;
+      setBooks((bs) => (bs || []).map((b) => (b.id === book.id ? { ...b, status: prevStatus } : b)));
+      return false;
     }
-    pushToast(`${book.book_code} marked ${next}`, "success");
+    if (editBook?.id === book.id) {
+      setEditBook((prev) => (prev ? { ...prev, status: nextStatus } : null));
+    }
+    pushToast(successMsg || `${book.book_code} marked ${nextStatus}`, "success");
+    return true;
+  };
+
+  const toggleStatus = async (book) => {
+    const next = book.status === "Available" ? "Sold" : "Available";
+    await setBookStatus(book, next);
+  };
+
+  const archiveBook = async (book) => {
+    await setBookStatus(book, "Archived", `${book.book_code} archived (hidden from storefront)`);
+  };
+
+  const restoreBook = async (book) => {
+    await setBookStatus(book, "Available", `${book.book_code} restored to Available`);
+  };
+
+  const requestDelete = (book) => {
+    setDeleteError(null);
+    setDeleteTarget(book);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget || deleteBusy) return;
+    setDeleteBusy(true);
+    setDeleteError(null);
+    try {
+      const { error } = await supabase.from("books").delete().eq("id", deleteTarget.id);
+      if (error) {
+        const raw = `${error.code || ""} ${error.message || ""} ${error.details || ""}`;
+        const isFk =
+          error.code === "23503" || /foreign key|violates|referenced/i.test(raw);
+        const msg = isFk
+          ? "Yeh book kisi order se linked hai, ise Delete ke bajay Archive kar dein."
+          : error.message || "Could not delete this book.";
+        setDeleteError(msg);
+        pushToast(msg, "error");
+        return;
+      }
+      const deletedTitle = deleteTarget.title;
+      const deletedId = deleteTarget.id;
+      setBooks((bs) => (bs || []).filter((b) => b.id !== deletedId));
+      if (editBook?.id === deletedId) setEditBook(null);
+      setDeleteTarget(null);
+      pushToast(`"${deletedTitle}" permanently deleted`, "success");
+    } finally {
+      setDeleteBusy(false);
+    }
   };
 
   const filtered = (books || []).filter((b) => {
+    if (statusFilter !== "All" && b.status !== statusFilter) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -400,7 +471,8 @@ export default function AdminPage() {
 
   const totalBooks = books?.length ?? 0;
   const available = (books || []).filter((b) => b.status === "Available").length;
-  const sold = totalBooks - available;
+  const sold = (books || []).filter((b) => b.status === "Sold").length;
+  const archivedCount = (books || []).filter((b) => b.status === "Archived").length;
 
   const kpis = [
     { label: "Total Books Listed", value: totalBooks, cls: "" },
@@ -527,12 +599,36 @@ export default function AdminPage() {
           />
         </div>
 
+        <div className="inv-filter-row" role="tablist" aria-label="Filter inventory by status">
+          {[
+            { id: "All", label: `All (${totalBooks})` },
+            { id: "Available", label: `Available (${available})` },
+            { id: "Sold", label: `Sold (${sold})` },
+            { id: "Archived", label: `Archived (${archivedCount})` },
+          ].map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              role="tab"
+              aria-selected={statusFilter === f.id}
+              className={`chip-btn ${statusFilter === f.id ? "active" : ""}`}
+              onClick={() => setStatusFilter(f.id)}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+
         {books === null ? (
           <PanelSkeleton lines={4} />
         ) : filtered.length === 0 ? (
           <div className="empty">
             <div className="empty-title">No books found</div>
-            <p>Adjust your search or add your first book.</p>
+            <p>
+              {statusFilter === "Archived"
+                ? "No archived books right now."
+                : "Adjust your search or add your first book."}
+            </p>
           </div>
         ) : (
           <div className="inv-table-wrap">
@@ -568,7 +664,13 @@ export default function AdminPage() {
                     <td>{b.condition_grade}</td>
                     <td>
                       <button
-                        className={`status-toggle ${b.status === "Available" ? "available" : "sold"}`}
+                        className={`status-toggle ${
+                          b.status === "Available"
+                            ? "available"
+                            : b.status === "Archived"
+                            ? "archived"
+                            : "sold"
+                        }`}
                         onClick={() => toggleStatus(b)}
                         aria-label={`Toggle status for ${b.title}`}
                       >
@@ -577,8 +679,45 @@ export default function AdminPage() {
                     </td>
                     <td>
                       <div className="row-actions">
-                        <button className="mini-btn" aria-label={`Edit ${b.title}`} onClick={() => setEditBook(b)}>
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          title="Edit book"
+                          aria-label={`Edit ${b.title}`}
+                          onClick={() => setEditBook(b)}
+                        >
                           <EditIcon size={15} />
+                        </button>
+                        {b.status === "Archived" ? (
+                          <button
+                            type="button"
+                            className="mini-btn restore"
+                            title="Restore to Available"
+                            aria-label={`Restore ${b.title}`}
+                            onClick={() => restoreBook(b)}
+                          >
+                            <RestoreIcon size={13} />
+                            <span>Restore</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            title="Archive (hide from storefront)"
+                            aria-label={`Archive ${b.title}`}
+                            onClick={() => archiveBook(b)}
+                          >
+                            <ArchiveIcon size={15} />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="mini-btn danger"
+                          title="Delete permanently"
+                          aria-label={`Delete ${b.title}`}
+                          onClick={() => requestDelete(b)}
+                        >
+                          <TrashIcon size={15} />
                         </button>
                       </div>
                     </td>
@@ -608,6 +747,112 @@ export default function AdminPage() {
                 onPolishCover={polishBookCover}
                 polishing={polishing}
               />
+              <div className="edit-book-actions">
+                {editBook.status === "Archived" ? (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={busy || polishing}
+                    onClick={() => restoreBook(editBook)}
+                  >
+                    <RestoreIcon size={14} /> Restore to Available
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={busy || polishing}
+                    onClick={() => archiveBook(editBook)}
+                  >
+                    <ArchiveIcon size={14} /> Archive Book
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-danger-ghost btn-sm"
+                  style={{ border: "1px solid rgba(220, 38, 38, 0.35)" }}
+                  disabled={busy || polishing}
+                  onClick={() => requestDelete(editBook)}
+                >
+                  <TrashIcon size={14} /> Delete Book
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div
+          className="overlay open"
+          onClick={() => !deleteBusy && setDeleteTarget(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm permanent delete"
+        >
+          <div className="sheet auth-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="sheet-handle" />
+            <button
+              className="sheet-close"
+              onClick={() => !deleteBusy && setDeleteTarget(null)}
+              aria-label="Close"
+            >
+              <CloseIcon size={17} />
+            </button>
+            <div className="auth-body">
+              <div className="eyebrow" style={{ color: "var(--danger)" }}>
+                Permanent Delete
+              </div>
+              <h2 className="auth-title">Delete {deleteTarget.book_code || "this book"}?</h2>
+              <p className="auth-sub" style={{ marginBottom: 12 }}>
+                <strong>{deleteTarget.title}</strong> ({deleteTarget.author})
+              </p>
+              <p style={{ fontSize: 13.5, color: "var(--ink-soft)", margin: "0 0 14px" }}>
+                Are you sure you want to permanently delete this book? This cannot be undone.
+              </p>
+
+              {deleteError && (
+                <div className="notice" style={{ marginBottom: 14 }}>
+                  {deleteError}
+                </div>
+              )}
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ flex: 1 }}
+                  disabled={deleteBusy}
+                  onClick={() => setDeleteTarget(null)}
+                >
+                  Cancel
+                </button>
+                {deleteError && deleteTarget.status !== "Archived" ? (
+                  <button
+                    type="button"
+                    className="btn btn-emerald btn-sm"
+                    style={{ flex: 1 }}
+                    disabled={deleteBusy}
+                    onClick={async () => {
+                      await archiveBook(deleteTarget);
+                      setDeleteTarget(null);
+                      setDeleteError(null);
+                    }}
+                  >
+                    <ArchiveIcon size={14} /> Archive Instead
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    style={{ flex: 1 }}
+                    disabled={deleteBusy}
+                    onClick={confirmDelete}
+                  >
+                    {deleteBusy ? "Deleting…" : "Yes, Delete Permanently"}
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

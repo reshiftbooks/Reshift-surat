@@ -3,21 +3,48 @@ import { supabase } from "@/lib/supabase";
 
 export async function POST(req) {
   try {
-    const { imageUrl, requestId } = await req.json();
-    if (!imageUrl) {
-      return NextResponse.json({ error: "Missing imageUrl" }, { status: 400 });
-    }
-
     const apiKey = (process.env.OPENAI_API_KEY || "").trim();
     if (!apiKey) {
-      return NextResponse.json({ error: "OPENAI_API_KEY missing in Vercel" }, { status: 500 });
+      return NextResponse.json({ error: "OPENAI_API_KEY is not configured" }, { status: 500 });
     }
 
-    const imgRes = await fetch(imageUrl);
-    if (!imgRes.ok) {
-      return NextResponse.json({ error: "Could not load original cover image" }, { status: 400 });
+    const contentType = req.headers.get("content-type") || "";
+    let imgBlob = null;
+    let requestId = "book";
+    let returnBase64 = false;
+
+    if (contentType.includes("multipart/form-data")) {
+      const form = await req.formData();
+      const file = form.get("image");
+      requestId = String(form.get("requestId") || "book");
+      returnBase64 = form.get("returnBase64") === "true";
+      if (file && typeof file.arrayBuffer === "function") {
+        imgBlob = file;
+      } else {
+        const imageUrl = String(form.get("imageUrl") || "");
+        if (!imageUrl) {
+          return NextResponse.json({ error: "Missing image or imageUrl" }, { status: 400 });
+        }
+        const imgRes = await fetch(imageUrl);
+        if (!imgRes.ok) {
+          return NextResponse.json({ error: "Could not load original cover image" }, { status: 400 });
+        }
+        imgBlob = await imgRes.blob();
+      }
+    } else {
+      const body = await req.json();
+      const { imageUrl } = body;
+      requestId = body.requestId || "book";
+      returnBase64 = Boolean(body.returnBase64);
+      if (!imageUrl) {
+        return NextResponse.json({ error: "Missing imageUrl" }, { status: 400 });
+      }
+      const imgRes = await fetch(imageUrl);
+      if (!imgRes.ok) {
+        return NextResponse.json({ error: "Could not load original cover image" }, { status: 400 });
+      }
+      imgBlob = await imgRes.blob();
     }
-    const imgBlob = await imgRes.blob();
 
     const prompt =
       "Professional e-commerce studio product photograph of this exact book cover. " +
@@ -46,8 +73,13 @@ export async function POST(req) {
       );
     }
 
-    const studioBuffer = Buffer.from(aiJson.data[0].b64_json, "base64");
-    const filePath = `catalog-polished/${requestId || "book"}-${Date.now()}.jpg`;
+    const b64_json = aiJson.data[0].b64_json;
+    if (returnBase64) {
+      return NextResponse.json({ b64_json, enhanced: true });
+    }
+
+    const studioBuffer = Buffer.from(b64_json, "base64");
+    const filePath = `catalog-polished/${requestId}-${Date.now()}.jpg`;
 
     const { error: upErr } = await supabase.storage
       .from("sell-submissions")

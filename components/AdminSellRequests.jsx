@@ -16,6 +16,15 @@ import {
   BOOK_CATEGORIES,
 } from "@/lib/constants";
 import { useApp } from "@/lib/AppContext";
+import {
+  buildWaLink,
+  buildBooksApprovedMessage,
+  buildPickupUpdateMessage,
+  buildPickupCompletedMessage,
+  parseSrNote,
+  stripSrMeta,
+  encodeSrNote,
+} from "@/lib/notifications";
 import ImageZoom from "./ImageZoom";
 import {
   CheckIcon,
@@ -49,48 +58,22 @@ const STATUS_META = {
   "Rejected": { cls: "rejected" },
 };
 
-function buildWaLink(mobile, text) {
-  const clean = (mobile || "").replace(/\D/g, "").slice(-10);
-  if (clean.length !== 10) return null;
-  return `https://api.whatsapp.com/send?phone=91${clean}&text=${encodeURIComponent(text)}`;
-}
-
-// Direct OpenAI Studio Cover Generator + Supabase Upload
+// Server-side Studio Cover Generator + Supabase Upload
 async function polishCoverAndUpload(imageUrl, requestId) {
   if (!imageUrl) return { url: null, enhanced: false };
   try {
-    const apiKey = (process.env.NEXT_PUBLIC_OPENAI_API_KEY || "").trim();
-    if (!apiKey) return { url: imageUrl, enhanced: false };
-
-    const imgRes = await fetch(imageUrl);
-    if (!imgRes.ok) return { url: imageUrl, enhanced: false };
-    const imgBlob = await imgRes.blob();
-
-    const prompt =
-      "Professional e-commerce studio product photograph of this exact book cover. " +
-      "Keep the exact title, author name, typography, illustrations, colors, and cover layout identical to the reference image. " +
-      "Straighten the book into a clean, centered, upright front-facing angle (3:4 portrait framing) standing slightly angled on a minimal matte pale sage-mint studio surface (#E9F2EE) with a soft natural contact shadow beneath it. " +
-      "Remove any hands, fingers, floor, table clutter, glare, harsh reflections, shadows, or surface marks so the book looks crisp, evenly lit, and uniform with a clean e-commerce catalog.";
-
-    const fd = new FormData();
-    fd.append("model", "gpt-image-1");
-    fd.append("image", imgBlob, "book.jpg");
-    fd.append("prompt", prompt);
-    fd.append("size", "1024x1536");
-    fd.append("quality", "medium");
-
-    const aiRes = await fetch("https://api.openai.com/v1/images/edits", {
+    const aiRes = await fetch("/api/studio-cover", {
       method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}` },
-      body: fd,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ imageUrl, requestId, returnBase64: true }),
     });
 
     const aiJson = await aiRes.json();
-    if (!aiRes.ok || !aiJson?.data?.[0]?.b64_json) {
+    if (!aiRes.ok || !aiJson?.b64_json) {
       return { url: imageUrl, enhanced: false };
     }
 
-    const byteChars = atob(aiJson.data[0].b64_json);
+    const byteChars = atob(aiJson.b64_json);
     const byteNums = new Array(byteChars.length);
     for (let i = 0; i < byteChars.length; i++) byteNums[i] = byteChars.charCodeAt(i);
     const studioBlob = new Blob([new Uint8Array(byteNums)], { type: "image/jpeg" });
@@ -382,7 +365,7 @@ function OptionalOverrideEditor({ req, onPublish, busy }) {
   );
 }
 
-function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, bookInfo, onRefresh }) {
+function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, bookInfo, onRefresh, onUpdateMeta }) {
   const { pushToast } = useApp();
   const [zoom, setZoom] = useState(null);
   const [openPanel, setOpenPanel] = useState(null);
@@ -390,10 +373,15 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [refMrp, setRefMrp] = useState(null);
+  const [pickupDay, setPickupDay] = useState("tomorrow");
+  const [extraPickupIds, setExtraPickupIds] = useState([]);
+  const [showPickupPicker, setShowPickupPicker] = useState(false);
 
   const canAct = req.status === "Pending Review" || req.status === "On Hold - Action Needed";
   const isApprovedStage =
     req.status === "Approved - Ready for Pickup" || req.status === "Approved - Wallet Credited";
+  const isPickedUpStage = req.status === "Picked Up & Credited";
+  const { text: cleanAdminNote, meta: srMeta } = parseSrNote(req.admin_note);
 
   useEffect(() => {
     if (!canAct || refMrp !== null) return;
@@ -617,27 +605,45 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
     }
   };
 
-  const approvedBooks = sellerApprovedList?.length ? sellerApprovedList : [req];
-  const totalApprovedPayout = approvedBooks.reduce((s, r) => s + Number(r.payout || 0), 0);
-  const pickupBooksLines = approvedBooks
-    .map((b) => `• *${b.title}* (${inr(b.payout)})`)
-    .join("\n");
+  const otherApprovedBooks = (sellerApprovedList || []).filter((x) => x.id !== req.id);
+  const pickupBooks = [
+    req,
+    ...otherApprovedBooks.filter((x) => extraPickupIds.includes(x.id)),
+  ];
 
-  const combinedPickupWaUrl = buildWaLink(
+  const pickupWaUrl = buildWaLink(
     seller?.mobile,
-    `Hi ${seller?.full_name || "there"}!\n\n` +
-      `Your ReShift pickup for ${approvedBooks.length === 1 ? "this book" : `these ${approvedBooks.length} books`} is scheduled for *TODAY*:\n` +
-      `${pickupBooksLines}\n\n` +
-      `Total Payout: *${inr(totalApprovedPayout)}*\n` +
-      `Address: ${address?.house || ""}, ${address?.area || "Surat"}\n\n` +
-      `Please keep the book(s) ready. Let us know if you won't be home.\n` +
-      `— *ReShift Team*`
+    buildPickupUpdateMessage(pickupBooks, seller?.full_name, pickupDay)
+  );
+
+  const completedWaUrl = buildWaLink(
+    seller?.mobile,
+    buildPickupCompletedMessage(seller?.full_name)
   );
 
   const generalWaUrl = buildWaLink(
     seller?.mobile,
-    `Hi ${seller?.full_name || "there"}! Regarding your ReShift listing "${req.title}": ${note || req.admin_note || ""} — ReShift Team`
+    `Hi ${seller?.full_name || "there"}! Regarding your ReShift listing "${req.title}": ${note || cleanAdminNote || ""} — ReShift Team`
   );
+
+  const toggleExtraPickup = (id) => {
+    setExtraPickupIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const handleMarkPickupSent = () => {
+    const nowIso = new Date().toISOString();
+    onUpdateMeta?.(
+      pickupBooks.map((b) => b.id),
+      { pickup_sent_at: nowIso, pickup_day: pickupDay }
+    );
+  };
+
+  const handleMarkCompletedSent = () => {
+    const nowIso = new Date().toISOString();
+    onUpdateMeta?.([req.id], { pickup_completed_sent_at: nowIso });
+  };
 
   const historyList = Array.isArray(bookInfo?.history_log) ? bookInfo.history_log : [];
   const amazonQuery = `${req.title} ${req.author}${req.language && req.language !== "English" ? ` ${req.language} book` : ""}`;
@@ -706,14 +712,18 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
             </div>
           </div>
           <div style={{ display: "flex", gap: 6 }}>
-            {generalWaUrl && (
+            {(isApprovedStage ? pickupWaUrl : isPickedUpStage ? completedWaUrl : generalWaUrl) && (
               <a
                 className="mini-btn"
-                href={isApprovedStage && combinedPickupWaUrl ? combinedPickupWaUrl : generalWaUrl}
+                href={isApprovedStage ? pickupWaUrl : isPickedUpStage ? completedWaUrl : generalWaUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="WhatsApp seller"
                 title="WhatsApp"
+                onClick={() => {
+                  if (isApprovedStage) handleMarkPickupSent();
+                  else if (isPickedUpStage) handleMarkCompletedSent();
+                }}
               >
                 <ChatIcon size={15} />
               </a>
@@ -852,21 +862,91 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
 
       {isApprovedStage && (
         <div className="offer-box approved mt-8">
-          <div style={{ fontSize: 12.5, marginBottom: 8 }}>
-            <strong>Live on Catalog</strong> ({bookInfo?.book_code || "Published"}) ·{" "}
-            {req.status === "Approved - Wallet Credited"
-              ? `${inr(req.payout)} credited to wallet. Pick up book today.`
-              : `Settle ${inr(req.payout)} via ${req.payout_mode === "wallet" || req.is_buyback ? "ReShift Wallet" : "Cash / UPI"} at pickup.`}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+            <div style={{ fontSize: 12.5 }}>
+              <strong>Live on Catalog</strong> ({bookInfo?.book_code || "Published"}) ·{" "}
+              {req.status === "Approved - Wallet Credited"
+                ? `${inr(req.payout)} credited to wallet.`
+                : `Settle ${inr(req.payout)} via ${req.payout_mode === "wallet" || req.is_buyback ? "ReShift Wallet" : "Cash / UPI"} at pickup.`}
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {bookInfo?.status === "Sold" && (
+                <span className="chip emerald" style={{ fontSize: 10.5 }}>Buyer Ordered</span>
+              )}
+              {srMeta.approved_batch && (
+                <span className="chip emerald" style={{ fontSize: 10.5 }}>✓ Approval Sent</span>
+              )}
+              {srMeta.pickup_sent_at && (
+                <span className="chip emerald" style={{ fontSize: 10.5 }}>
+                  ✓ Pickup Sent ({srMeta.pickup_day === "today" ? "Today" : "Tomorrow"})
+                </span>
+              )}
+            </div>
           </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+            <span className="muted" style={{ fontSize: 11.5, fontWeight: 600 }}>Pickup day:</span>
+            <button
+              type="button"
+              className={`chip-btn ${pickupDay === "tomorrow" ? "active" : ""}`}
+              onClick={() => setPickupDay("tomorrow")}
+            >
+              Tomorrow
+            </button>
+            <button
+              type="button"
+              className={`chip-btn ${pickupDay === "today" ? "active" : ""}`}
+              onClick={() => setPickupDay("today")}
+            >
+              Today
+            </button>
+            {otherApprovedBooks.length > 0 && (
+              <button
+                type="button"
+                className="manual-link"
+                style={{ marginLeft: "auto", fontSize: 11.5 }}
+                onClick={() => setShowPickupPicker((v) => !v)}
+              >
+                {showPickupPicker
+                  ? "Hide other books ▲"
+                  : `+ Include more books (${extraPickupIds.length} added)`}
+              </button>
+            )}
+          </div>
+
+          {showPickupPicker && otherApprovedBooks.length > 0 && (
+            <div style={{ marginBottom: 10, padding: "8px 10px", borderRadius: 10, border: "1px solid var(--line)", background: "var(--card)" }}>
+              <div className="muted" style={{ fontSize: 11, marginBottom: 4 }}>
+                Include only books for this pickup trip:
+              </div>
+              {otherApprovedBooks.map((ob) => (
+                <label key={ob.id} className="check-row" style={{ padding: "4px 0", fontSize: 12.5 }}>
+                  <input
+                    type="checkbox"
+                    checked={extraPickupIds.includes(ob.id)}
+                    onChange={() => toggleExtraPickup(ob.id)}
+                  />
+                  <span>
+                    {ob.title} — <strong>{inr(ob.payout)}</strong>
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
+
           <div className="action-btn-row" style={{ marginTop: 0 }}>
-            {combinedPickupWaUrl && (
+            {pickupWaUrl && (
               <a
-                className="btn btn-ghost btn-sm"
-                href={combinedPickupWaUrl}
+                className={`btn btn-sm ${srMeta.pickup_sent_at ? "btn-ghost" : "btn-emerald"}`}
+                href={pickupWaUrl}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={handleMarkPickupSent}
               >
-                <ChatIcon size={14} /> Today Pickup Alert ({approvedBooks.length})
+                <ChatIcon size={14} />
+                {srMeta.pickup_sent_at
+                  ? `✓ Sent Pickup (${pickupDay === "today" ? "Today" : "Tomorrow"}) · Resend`
+                  : `Out for Pickup (${pickupDay === "today" ? "Today" : "Tomorrow"})${pickupBooks.length > 1 ? ` · ${pickupBooks.length}` : ""}`}
               </a>
             )}
             <button
@@ -886,6 +966,40 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
               Cancel
             </button>
           </div>
+        </div>
+      )}
+
+      {isPickedUpStage && (
+        <div
+          className="offer-box mt-8"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 12.5 }}>
+            <strong>Pickup Completed</strong>
+            {srMeta.pickup_completed_sent_at && (
+              <span className="chip emerald" style={{ fontSize: 10.5 }}>✓ Sent</span>
+            )}
+          </div>
+          {completedWaUrl && (
+            <a
+              className={`btn btn-sm ${srMeta.pickup_completed_sent_at ? "btn-ghost" : "btn-emerald"}`}
+              href={completedWaUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={handleMarkCompletedSent}
+            >
+              <ChatIcon size={14} />
+              {srMeta.pickup_completed_sent_at
+                ? "✓ Sent Pickup Completed · Resend"
+                : "Send Pickup Completed"}
+            </a>
+          )}
         </div>
       )}
 
@@ -934,7 +1048,7 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
             placeholder="Message the seller…" />
           <div className="action-btn-row">
             <button className="btn btn-ghost btn-sm" disabled={busy || !note.trim()}
-              onClick={() => updateStatus({ status: "On Hold - Action Needed", admin_note: note.trim(), offered_at: new Date().toISOString() }, "Request put on hold")}>
+              onClick={() => updateStatus({ status: "On Hold - Action Needed", admin_note: encodeSrNote(note.trim(), {}, req.admin_note), offered_at: new Date().toISOString() }, "Request put on hold")}>
               Save Hold Note
             </button>
             {generalWaUrl && note.trim() && (
@@ -974,12 +1088,14 @@ function RequestCard({ req, seller, sellerApprovedList, roleLabel, address, book
 }
 
 export default function AdminSellRequests({ demoData = null, onCountChange }) {
+  const { pushToast } = useApp();
   const [requests, setRequests] = useState(null);
   const [sellers, setSellers] = useState({});
   const [rolesMap, setRolesMap] = useState({});
   const [addresses, setAddresses] = useState({});
   const [booksMap, setBooksMap] = useState({});
   const [filter, setFilter] = useState("All");
+  const [batchBusySeller, setBatchBusySeller] = useState(null);
 
   const load = async () => {
     if (demoData) {
@@ -1036,13 +1152,72 @@ export default function AdminSellRequests({ demoData = null, onCountChange }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const updateMetaForRequests = async (reqIds, metaPatch) => {
+    const targetIds = new Set(reqIds || []);
+    if (!targetIds.size) return;
+    const targets = (requests || []).filter((r) => targetIds.has(r.id));
+    if (!targets.length) return;
+
+    const updates = targets.map((r) => ({
+      id: r.id,
+      admin_note: encodeSrNote(undefined, metaPatch, r.admin_note),
+    }));
+
+    setRequests((prev) =>
+      (prev || []).map((r) => {
+        const hit = updates.find((u) => u.id === r.id);
+        return hit ? { ...r, admin_note: hit.admin_note } : r;
+      })
+    );
+
+    await Promise.all(
+      updates.map((u) =>
+        supabase
+          .from("sell_requests")
+          .update({ admin_note: u.admin_note })
+          .eq("id", u.id)
+      )
+    );
+
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("reshift:notifications-updated"));
+    }
+  };
+
+  const sendBatchApproval = async (sellerId, batchBooks) => {
+    if (!batchBooks?.length || batchBusySeller) return;
+    setBatchBusySeller(sellerId);
+    const batchId = `batch-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const approvedAt = new Date().toISOString();
+    try {
+      await updateMetaForRequests(
+        batchBooks.map((b) => b.id),
+        { approved_batch: batchId, approved_at: approvedAt }
+      );
+      pushToast(
+        `Batch approval marked & sent for ${batchBooks.length} book${batchBooks.length > 1 ? "s" : ""}`,
+        "success"
+      );
+    } finally {
+      setBatchBusySeller(null);
+    }
+  };
+
   const approvedBySeller = {};
+  const unnotifiedApprovedBySeller = {};
   (requests || []).forEach((r) => {
     if (r.status === "Approved - Ready for Pickup" || r.status === "Approved - Wallet Credited") {
       if (!approvedBySeller[r.user_id]) approvedBySeller[r.user_id] = [];
       approvedBySeller[r.user_id].push(r);
+      const { meta } = parseSrNote(r.admin_note);
+      if (!meta.approved_batch) {
+        if (!unnotifiedApprovedBySeller[r.user_id]) unnotifiedApprovedBySeller[r.user_id] = [];
+        unnotifiedApprovedBySeller[r.user_id].push(r);
+      }
     }
   });
+
+  const pendingApprovalBatches = Object.entries(unnotifiedApprovedBySeller);
 
   const filters = [
     "All",
@@ -1059,6 +1234,90 @@ export default function AdminSellRequests({ demoData = null, onCountChange }) {
   return (
     <div className="panel mt-14">
       <h3 className="panel-title">Sell Requests Review Console</h3>
+
+      {pendingApprovalBatches.length > 0 && (
+        <div
+          className="notice mb-14"
+          style={{
+            flexDirection: "column",
+            alignItems: "stretch",
+            gap: 10,
+            background: "var(--emerald-soft)",
+            borderColor: "var(--emerald-line)",
+            color: "var(--ink)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+            <strong style={{ fontSize: 13.5, color: "var(--emerald-deep)" }}>
+              Batch Approval Ready (Newly Approved Books Only)
+            </strong>
+            <span className="chip emerald" style={{ fontSize: 11 }}>
+              {pendingApprovalBatches.length} seller{pendingApprovalBatches.length > 1 ? "s" : ""}
+            </span>
+          </div>
+          {pendingApprovalBatches.map(([sellerId, batchBooks]) => {
+            const s = sellers[sellerId];
+            const waUrl = buildWaLink(
+              s?.mobile,
+              buildBooksApprovedMessage(batchBooks, s?.full_name)
+            );
+            return (
+              <div
+                key={sellerId}
+                style={{
+                  background: "var(--card)",
+                  border: "1px solid var(--line)",
+                  borderRadius: 10,
+                  padding: "10px 12px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                  <div>
+                    <strong style={{ fontSize: 13 }}>{s?.full_name || "Seller"}</strong>{" "}
+                    <span className="user-code-badge">{s?.user_code || "USR-…"}</span>
+                    <div className="meta-line">
+                      {batchBooks.length} newly approved book{batchBooks.length > 1 ? "s" : ""} (not yet notified)
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {waUrl ? (
+                      <a
+                        href={waUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-emerald btn-sm"
+                        onClick={() => sendBatchApproval(sellerId, batchBooks)}
+                      >
+                        <ChatIcon size={14} /> Send Batch (WhatsApp + Bell)
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-emerald btn-sm"
+                        disabled={batchBusySeller === sellerId}
+                        onClick={() => sendBatchApproval(sellerId, batchBooks)}
+                      >
+                        Send In-App Bell ({batchBooks.length})
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div style={{ fontSize: 12, color: "var(--ink-soft)", lineHeight: 1.45 }}>
+                  {batchBooks.map((b) => (
+                    <div key={b.id}>
+                      • {b.title} — Payout: <strong>{inr(b.payout || 0)}</strong>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       <div className="pill-row" style={{ paddingTop: 0 }}>
         {filters.map((f) => {
           const n = f === "All" ? (requests || []).length : (requests || []).filter((r) => r.status === f).length;
@@ -1089,6 +1348,7 @@ export default function AdminSellRequests({ demoData = null, onCountChange }) {
             address={addresses[r.user_id]}
             bookInfo={booksMap[r.published_book_id]}
             onRefresh={load}
+            onUpdateMeta={updateMetaForRequests}
           />
         ))
       )}

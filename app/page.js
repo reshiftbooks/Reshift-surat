@@ -57,7 +57,7 @@ export default function BrowsePage() {
     if (category === "Bestsellers") {
       list = list.filter((b) => b.is_bestseller && isAvailable(b));
     } else if (category === "Saved") {
-      list = list.filter((b) => wishlistIds.has(b.id) && b.status !== "Unavailable");
+      list = list.filter((b) => wishlistIds.has(b.id) && b.status !== "Unavailable" && b.status !== "Archived");
     } else if (category === "Recently Sold") {
       list = list.filter(isSold);
     } else {
